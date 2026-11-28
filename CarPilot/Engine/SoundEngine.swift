@@ -47,6 +47,8 @@ final class SoundEngine: ObservableObject {
     private(set) var time: Double = 0
 
     let location = LocationTracker()
+    /// Several phones working together as the car's ears.
+    let ears = EarsCoordinator()
     private let listener = LiveListener()
     private var sim = DemoSimulator()
     private var timer: Timer?
@@ -67,7 +69,9 @@ final class SoundEngine: ObservableObject {
         mode = UserDefaults.standard.string(forKey: "mode").flatMap(Mode.init(rawValue:)) ?? fallback
         estimateDirection = UserDefaults.standard.object(forKey: "estimateDirection") as? Bool ?? true
 
-        listener.onReading = { [weak self] in self?.ingest($0) }
+        listener.onReading = { [weak self] in self?.handleReading($0) }
+        ears.onFused = { [weak self] in self?.ingestFused($0) }
+        ears.onRoleChange = { [weak self] in self?.applyMode() }
         listener.onRestart = { [weak self] result in
             switch result {
             case .success(let stereo): self?.listenerState = .listening(stereo: stereo)
@@ -83,6 +87,7 @@ final class SoundEngine: ObservableObject {
         guard !started else { return }
         started = true
         location.start()
+        ears.start()
         if mode == .demo { sim.playScene(events: &events, nextID: makeID) }
         lastTick = CACurrentMediaTime()
         let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in self?.tick() }
@@ -93,6 +98,14 @@ final class SoundEngine: ObservableObject {
 
     private func applyMode() {
         guard started else { return }
+        UIApplication.shared.isIdleTimerDisabled = true
+        // An ear only listens and sends; it shows no sounds itself, in either mode.
+        if ears.role == .ear {
+            events.removeAll()
+            startListening()
+            updateAlert()
+            return
+        }
         switch mode {
         case .live:
             events.removeAll { !$0.isLive }
@@ -102,14 +115,14 @@ final class SoundEngine: ObservableObject {
             sim.playScene(events: &events, nextID: makeID)
         }
         updateAlert()
-        UIApplication.shared.isIdleTimerDisabled = true
     }
 
     func startListening() {
         switch AVAudioApplication.shared.recordPermission {
         case .granted:
             do {
-                let stereo = try listener.start(stereo: estimateDirection)
+                // Ears don't need stereo: direction comes from comparing phones.
+                let stereo = try listener.start(stereo: ears.role == .hub && estimateDirection)
                 listenerState = .listening(stereo: stereo)
             } catch {
                 listenerState = .failed(error.localizedDescription)
@@ -120,7 +133,7 @@ final class SoundEngine: ObservableObject {
             listenerState = .needsPermission
             AVAudioApplication.requestRecordPermission { granted in
                 DispatchQueue.main.async {
-                    guard self.mode == .live else { return }
+                    guard self.mode == .live || self.ears.role == .ear else { return }
                     if granted { self.startListening() } else { self.listenerState = .denied }
                 }
             }
@@ -167,7 +180,7 @@ final class SoundEngine: ObservableObject {
         lastTick = now
         time += dt
 
-        sim.update(dt: dt, events: &events, spawning: mode == .demo, nextID: makeID)
+        sim.update(dt: dt, events: &events, spawning: mode == .demo && ears.role == .hub, nextID: makeID)
         for i in events.indices where events[i].isLive { events[i].age += dt }
         events.removeAll { $0.age >= $0.life }
         trimEvents()
@@ -185,44 +198,75 @@ final class SoundEngine: ObservableObject {
 
     // MARK: Live sounds
 
-    private func ingest(_ r: LiveListener.Reading) {
-        guard mode == .live else { return }
-        let prominence = max(2, r.level - r.noiseFloor + 4)
+    private func handleReading(_ r: LiveListener.Reading) {
+        ears.handleOwn(r)
+        // With ears connected, the hub's own reading goes into the fusion instead (see ingestFused).
+        if ears.role == .hub && !ears.hasActiveEars { ingest(r) }
+    }
 
+    /// One phone on its own: direction only from its stereo microphones, if at all.
+    private func ingest(_ r: LiveListener.Reading) {
+        guard mode == .live, ears.role == .hub else { return }
+        let prominence = max(2, r.level - r.noiseFloor + 4)
+        let bearing = estimateDirection ? r.pan.map { $0 * 75 } : nil
         for (kind, confidence) in cabinGate.filter(r.detections) {  // [watch branch] cabin sound gate
-            if let i = events.firstIndex(where: { $0.isLive && $0.kind == kind }) {
-                var ev = events[i]
-                let dt = max(ev.age - ev.lastHeard, 0.2)
-                // A sound that gets louder is coming closer.
-                let slope = (r.level - ev.lastLevel) / dt
-                ev.trendValue += (-slope * 0.5 - ev.trendValue) * 0.4
-                ev.lastLevel = r.level
-                ev.lastHeard = ev.age
-                ev.life = ev.age + 2.5
-                ev.prominence += (prominence - ev.prominence) * 0.5
-                ev.confidence = confidence
-                ev.position = livePosition(pan: r.pan, loudness: ev.loudness, previous: ev.position)
-                events[i] = ev
-            } else {
-                var ev = SoundEvent(id: makeID(), kind: kind, isLive: true, life: 2.5, seed: Double.random(in: 0..<100))
-                ev.prominence = prominence
-                ev.confidence = confidence
-                ev.lastLevel = r.level
-                ev.position = livePosition(pan: r.pan, loudness: ev.loudness, previous: nil)
-                events.append(ev)
-            }
+            upsertLive(kind: kind, confidence: confidence, level: r.level, prominence: prominence, bearing: bearing, solid: false)
         }
         trimEvents()
         updateAlert()
     }
 
-    /// Turns a left/right balance into a spot on the map in front of the car. Louder sounds are drawn closer.
-    private func livePosition(pan: Double?, loudness: Double, previous: SIMD2<Double>?) -> SIMD2<Double>? {
-        guard estimateDirection, let pan else { return nil }
-        var bearing = pan * 75 * .pi / 180
+    /// Several phones: direction from comparing how loud each phone hears the sound.
+    private func ingestFused(_ fused: [FusedSound]) {
+        guard mode == .live, ears.role == .hub else { return }
+        // Cabin sounds (turn signal, chime) pass the same gate as with one phone; they never get a position.
+        let allowed = cabinGate.filter(Dictionary(fused.map { ($0.kind, $0.confidence) }, uniquingKeysWith: max))
+        for f in fused where allowed[f.kind] != nil {
+            upsertLive(kind: f.kind, confidence: f.confidence, level: f.prominence, prominence: max(2, f.prominence + 4),
+                       bearing: f.bearing, solid: f.isSolid)
+        }
+        trimEvents()
+        updateAlert()
+    }
+
+    /// Adds a live sound or updates the one already showing. `level` is only used for the trend, so it just has to
+    /// be measured the same way each time.
+    private func upsertLive(kind: SoundKind, confidence: Double, level: Double, prominence: Double, bearing: Double?, solid: Bool) {
+        if let i = events.firstIndex(where: { $0.isLive && $0.kind == kind }) {
+            var ev = events[i]
+            let dt = max(ev.age - ev.lastHeard, 0.2)
+            // A sound that gets louder is coming closer.
+            let slope = (level - ev.lastLevel) / dt
+            ev.trendValue += (-slope * 0.5 - ev.trendValue) * 0.4
+            ev.lastLevel = level
+            ev.lastHeard = ev.age
+            ev.life = ev.age + 2.5
+            ev.prominence += (prominence - ev.prominence) * 0.5
+            ev.confidence = confidence
+            ev.position = livePosition(bearing: bearing, loudness: ev.loudness, previous: ev.position)
+            ev.directionSolid = solid
+            events[i] = ev
+        } else {
+            var ev = SoundEvent(id: makeID(), kind: kind, isLive: true, life: 2.5, seed: Double.random(in: 0..<100))
+            ev.prominence = prominence
+            ev.confidence = confidence
+            ev.lastLevel = level
+            ev.position = livePosition(bearing: bearing, loudness: ev.loudness, previous: nil)
+            ev.directionSolid = solid
+            events.append(ev)
+        }
+    }
+
+    /// Turns a direction into a spot on the map around the car. Louder sounds are drawn closer.
+    private func livePosition(bearing degrees: Double?, loudness: Double, previous: SIMD2<Double>?) -> SIMD2<Double>? {
+        guard let degrees else { return nil }
+        var bearing = degrees * .pi / 180
         if let p = previous {
+            // Smooth along the shorter way round, so an arrow near "behind" doesn't spin through "ahead".
             let old = atan2(p.x, p.y)
-            bearing = old + (bearing - old) * 0.35
+            var delta = bearing - old
+            delta = atan2(sin(delta), cos(delta))
+            bearing = old + delta * 0.35
         }
         let r = 60 - 45 * loudness
         return [r * sin(bearing), r * cos(bearing)]

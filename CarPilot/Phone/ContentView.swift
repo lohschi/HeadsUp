@@ -25,6 +25,7 @@ struct ContentView: View {
             .padding(.vertical, 14)
         }
         .background(Color(Palette.bg).ignoresSafeArea())
+        .earsOverlays()  // phones as ears (Engine/EarsCoordinator, Ears/)
         .fullScreenCover(isPresented: Binding(get: { !onboardingDone }, set: { onboardingDone = !$0 })) {
             OnboardingView { onboardingDone = true }
         }
@@ -110,6 +111,7 @@ private struct ControlsMenu: View {
                 ForEach(SoundEngine.Mode.allCases) { Text($0.title).tag($0) }
             }
             Toggle("Guess direction with iPhone mics", isOn: $engine.estimateDirection)
+            EarsMenuItems()  // phones as ears
             Section("Display") {
                 Toggle("Larger bubbles", isOn: $largerBubbles)
                 Toggle("High contrast", isOn: $highContrast)

@@ -27,9 +27,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         self.window = window
         window.rootViewController = CarMapViewController(engine: engine)
 
-        // Note: the iOS 26.5 simulator's CarPlay host crashes on every CPMapTemplate
-        // ("-[CPSTemplateInstance vehicleSupportsDestinationSharing]: unrecognized selector"), so test CarPlay
-        // on an older simulator runtime or a real car. See README.
+        // Note: the iOS 26.4/26.5 simulators' CarPlay host crashes on every CPMapTemplate
+        // ("-[CPSTemplateInstance vehicleSupportsDestinationSharing]: unrecognized selector"), and the iOS 27
+        // simulators never show the CarPlay window. Test CarPlay on an iOS 18 simulator or a real car. See README.
         let template = CPMapTemplate()
         template.mapDelegate = self
         template.automaticallyHidesNavigationBar = false

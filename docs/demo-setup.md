@@ -37,7 +37,8 @@ Install **HeadsUp Sensor** on the iPhone 12 from Xcode: scheme `HeadsUpSensor`, 
 2. On Mac 2, give the terminal **Accessibility** permission (System Settings › Privacy & Security › Accessibility) if you want the script to place the three simulator windows side by side. If the CarPlay window shows up in portrait, turn it with **⌘→**.
 3. Rehearse without the sensor box: `Tools/demo/mac2.sh --fake` (a fake pod with a sound circling the car and a fake siren) and `Tools/demo/mac1.sh --fake-scene`.
 4. The first time each app uses the local network, iOS and macOS ask for permission. Allow it on the iPhone 12 ("find devices on local networks") and on both Macs. On the iPhone 12 also allow Bluetooth (for the pod).
-5. Calibrate the pod: on the iPhone 12, Setup › Sensor pod › Calibrate, with a steady sound right above the middle of the pod.
+5. Calibrate the pod: in HeadsUp Sensor on the iPhone 12, Calibrate, with a steady sound right above the middle of the pod.
+6. Optional, Gemini: copy the Gemini API key on a Mac, then tap **Paste** in HeadsUp Sensor's Gemini card (Universal Clipboard), or type it. "Key works" means it's set. The sensor then shows every sound around (water, people talking, music…), transcribes speech and shows "Driving" after about two minutes of engine noise. This sends audio clips to Google, one per interval (10 a minute at 6 s): check the quota of your key in Google AI Studio.
 
 ## Start order on the day
 

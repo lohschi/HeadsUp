@@ -16,7 +16,7 @@ A CarPlay app for deaf and hard-of-hearing drivers, and for older drivers with a
 
 ### How it hears
 
-- **Recognition:** Apple's on-device sound classifier (`SoundAnalysis`, `SNClassifierIdentifier.version1`). The label mapping is in `CarPilot/Model/SoundKind.swift`. Plain speech is ignored so passengers and the radio don't trigger alerts. Audio never leaves the phone and is not recorded.
+- **Recognition:** Apple's on-device sound classifier (`SoundAnalysis`, `SNClassifierIdentifier.version1`). The label mapping is in `CarPilot/Model/SoundKind.swift`. Plain speech is ignored so passengers and the radio don't trigger alerts. Audio never leaves the phone and is not recorded. (The separate **HeadsUp Sensor** app can additionally ask Google Gemini about every sound around and transcribe speech; it sends audio clips to Google only while a Gemini key is set, and says so on its screen.)
 - **Loudness and trend:** the level over the last second compared with the background noise. A sound that gets louder is shown as getting closer.
 - **Direction (approximate):** on iPhones that support stereo capture, the left/right level difference gives a rough left or right. One phone cannot tell front from back, so live sounds are drawn in front of the car and marked "direction approx."; without stereo they show as "around you". This assumes the phone is mounted facing the driver. It can be turned off in the menu.
 - **Distance** is only shown for demo sounds. Live sounds show loudness instead, because a single microphone cannot measure distance.

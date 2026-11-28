@@ -28,6 +28,9 @@ final class LiveListener: NSObject {
     var onReading: ((Reading) -> Void)?
     /// Called on the main queue when the audio route changed and listening restarted (or could not).
     var onRestart: ((Result<Bool, Error>) -> Void)?
+    /// Every mono microphone buffer, called on the analysis queue (not the main queue). Set it before `start`.
+    /// The HeadsUp Sensor app keeps the last seconds of audio for Gemini.
+    var onAudio: ((AVAudioPCMBuffer) -> Void)?
 
     private let engine = AVAudioEngine()
     private let queue = DispatchQueue(label: "carpilot.sound-analysis", qos: .userInitiated)
@@ -86,6 +89,7 @@ final class LiveListener: NSObject {
                 self.meter.add(power, frames: Int(monoBuffer.frameLength))
                 analyzer.analyze(monoBuffer, atAudioFramePosition: self.framePosition)
                 self.framePosition += AVAudioFramePosition(monoBuffer.frameLength)
+                self.onAudio?(monoBuffer)
             }
         }
         engine.prepare()

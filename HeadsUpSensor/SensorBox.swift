@@ -7,7 +7,11 @@ import UIKit
 /// The sensor box: this iPhone's microphone says WHAT a sound is (Apple's on-device classifier), the ESP32 sensor pod
 /// next to it says WHERE it comes from (three loudness levels over Bluetooth LE). Both go to the display (the driver's
 /// iPhone running HeadsUp, in the demo a simulator on Mac 2) over the phones-as-ears link, as an ear does. Only sound
-/// names and numbers leave this phone, never audio. Everything here runs on the main queue.
+/// names and numbers go to the display, never audio. Everything here runs on the main queue.
+///
+/// With a Gemini API key set, the last few seconds of audio also go to Google Gemini every few seconds, which describes
+/// every sound around (water running, people talking, music…), transcribes speech and says whether an engine or road
+/// noise is audible; an engine for most of two minutes means "Driving". Apple's classifier keeps running alongside.
 ///
 /// Shared code from the HeadsUp app (CarPilot/): LiveListener (microphone + classifier), SensorPodLink (BLE),
 /// SensorPodLevels (packet), Fusion (pod direction), PeerLink (link to the display).
@@ -38,6 +42,36 @@ final class SensorBox: ObservableObject {
     /// The display this box sends to (an ear works with exactly one).
     @Published private(set) var displayName: String?
 
+    // MARK: Gemini state
+
+    struct Transcript: Identifiable, Equatable {
+        let id = UUID()
+        let time: Date
+        let language: String
+        let text: String
+    }
+
+    /// A Gemini key is stored in the Keychain.
+    @Published private(set) var geminiKeySet = SensorKeychain.load() != nil
+    /// What the Gemini part is doing, in a few words.
+    @Published private(set) var geminiStatus = ""
+    /// The last answer, and when it came.
+    @Published private(set) var scene: SceneReport?
+    @Published private(set) var sceneTime: Date?
+    /// Speech heard, newest first (at most 30).
+    @Published private(set) var transcripts: [Transcript] = []
+    @Published private(set) var driving = DrivingDetector()
+    @Published private(set) var geminiRequests = 0
+    @Published private(set) var geminiLatency: TimeInterval?
+    /// Seconds of audio per request; one request per clip, so it's also the interval.
+    @Published var geminiInterval: Double {
+        didSet { UserDefaults.standard.set(geminiInterval, forKey: "gemini.interval") }
+    }
+    @Published var geminiModel: String {
+        didSet { UserDefaults.standard.set(geminiModel, forKey: "gemini.model") }
+    }
+    static let intervals: [Double] = [4, 6, 10, 15]
+
     private let listener = LiveListener()
     private let link = SensorPodLink()
     private let peers = PeerLink()
@@ -45,6 +79,21 @@ final class SensorBox: ObservableObject {
     private var fakeTimer: Timer?
     private var started = false
     private let minimumStrength = Fusion().podMinimumStrength
+    private let clips = AudioClipBuffer()
+    private let gemini = GeminiScene()
+    private var geminiKey = SensorKeychain.load()
+    private var geminiTimer: Timer?
+    private var geminiBusy = false
+    private var geminiNext: TimeInterval = 0
+    private var geminiPausedUntil: TimeInterval = 0
+    private var geminiKeyRefused = false
+
+    init() {
+        let defaults = UserDefaults.standard
+        let interval = defaults.double(forKey: "gemini.interval")
+        geminiInterval = Self.intervals.contains(interval) ? interval : 6
+        geminiModel = defaults.string(forKey: "gemini.model").flatMap { GeminiScene.models.contains($0) ? $0 : nil } ?? GeminiScene.defaultModel
+    }
 
     /// Name the display shows for this phone.
     static let name = "Sensor box"
@@ -91,6 +140,7 @@ final class SensorBox: ObservableObject {
         } else {
             startMicrophone()
         }
+        startGemini()
         // Keep the display's clock sync fresh in the UI.
         let sync = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             guard let self else { return }
@@ -106,6 +156,8 @@ final class SensorBox: ObservableObject {
 
     private func startMicrophone() {
         listener.onReading = { [weak self] in self?.handle($0) }
+        // Called on the listener's analysis queue; the clip buffer has its own lock.
+        listener.onAudio = { [clips] in clips.append($0) }
         listener.onRestart = { [weak self] result in
             switch result {
             case .success: self?.microphone = .on
@@ -162,6 +214,138 @@ final class SensorBox: ObservableObject {
         peers.send(pod: PodRelay(deviceID: DeviceIdentity.id, name: Self.name, hubTime: peers.hubTime, packet: packet.encoded()))
     }
 
+    // MARK: Gemini
+
+    /// Saves a pasted or typed key (copy it on the Mac; Universal Clipboard brings it to the iPhone) and checks it.
+    func saveGeminiKey(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count >= 20, !text.contains(" ") else {
+            geminiStatus = "That doesn't look like an API key"
+            return
+        }
+        guard SensorKeychain.save(text) else {
+            geminiStatus = "Couldn't store the key in the Keychain"
+            return
+        }
+        geminiKey = text
+        geminiKeySet = true
+        geminiKeyRefused = false
+        checkGeminiKey()
+    }
+
+    func removeGeminiKey() {
+        SensorKeychain.delete()
+        geminiKey = nil
+        geminiKeySet = false
+        geminiStatus = "Off: no Gemini key"
+        Self.log("Gemini: key removed")
+    }
+
+    func checkGeminiKey() {
+        guard let key = geminiKey else { return }
+        geminiStatus = "Checking the key…"
+        let model = geminiModel
+        Task { [gemini] in
+            let result = await gemini.check(key: key, model: model)
+            DispatchQueue.main.async {
+                switch result {
+                case .success:
+                    self.geminiKeyRefused = false
+                    self.geminiStatus = "Key works"
+                    Self.log("Gemini: key works (\(model))")
+                case .failure(let error):
+                    self.geminiKeyRefused = error.isKeyProblem
+                    self.geminiStatus = error.isKeyProblem ? "Key refused: \(error.localizedDescription)" : "Check failed: \(error.localizedDescription)"
+                    Self.log("Gemini: \(self.geminiStatus)")
+                }
+            }
+        }
+    }
+
+    private func startGemini() {
+        geminiStatus = geminiKey == nil ? "Off: no Gemini key" : "Starting…"
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.geminiTick() }
+        RunLoop.main.add(timer, forMode: .common)
+        geminiTimer = timer
+    }
+
+    /// One clip per interval, never two requests at once; a minute's pause after a rate limit.
+    private func geminiTick() {
+        let now = PeerLink.now
+        guard let key = geminiKey, !geminiKeyRefused, !geminiBusy, now >= geminiNext, now >= geminiPausedUntil else { return }
+        guard microphone == .on, let clip = clips.last(geminiInterval) else {
+            if microphone != .on { geminiStatus = "Waiting for the microphone" }
+            return
+        }
+        geminiBusy = true
+        geminiNext = now + geminiInterval
+        let started = now, model = geminiModel, previous = scene?.summary
+        Task { [gemini] in
+            do {
+                let report = try await gemini.analyze(samples: clip.samples, sampleRate: clip.sampleRate, previous: previous, key: key, model: model)
+                DispatchQueue.main.async { self.handle(report, latency: PeerLink.now - started) }
+            } catch {
+                let failure = error as? GeminiScene.Failure ?? .network(error.localizedDescription)
+                DispatchQueue.main.async { self.handle(failure) }
+            }
+        }
+    }
+
+    private func handle(_ report: SceneReport, latency: TimeInterval) {
+        geminiBusy = false
+        geminiRequests += 1
+        geminiLatency = latency
+        scene = report
+        sceneTime = Date()
+        geminiStatus = "Listening: a \(Int(geminiInterval)) s clip every \(Int(geminiInterval)) s"
+        let speech = report.speech.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        if report.speech.present, !speech.isEmpty {
+            transcripts.insert(Transcript(time: Date(), language: report.speech.language, text: speech), at: 0)
+            if transcripts.count > 30 { transcripts.removeLast(transcripts.count - 30) }
+        }
+        let wasDriving = driving.isDriving
+        driving.add(engine: report.engineOrRoadNoise, at: PeerLink.now)
+        if driving.isDriving != wasDriving { Self.log(driving.isDriving ? "Driving: started" : "Driving: stopped") }
+        Self.log(describe(report, latency: latency), tag: "Gemini")
+    }
+
+    private func handle(_ failure: GeminiScene.Failure) {
+        geminiBusy = false
+        if failure.isKeyProblem {
+            geminiKeyRefused = true
+            geminiStatus = "Key refused: \(failure.localizedDescription)"
+        } else if failure.isRateLimit {
+            geminiPausedUntil = PeerLink.now + 60
+            geminiStatus = "Rate limit reached: pausing for a minute"
+        } else {
+            geminiStatus = "Error: \(failure.localizedDescription)"
+        }
+        Self.log(geminiStatus, tag: "Gemini")
+    }
+
+    /// "Driving 3:12" or "Not driving (engine in 40 % of the last 1:20)".
+    var drivingText: String {
+        let now = PeerLink.now
+        if let since = driving.since { return "Driving · \(Self.minutes(now - since))" }
+        guard scene != nil else { return "Not driving" }
+        return "Not driving (engine in \(Int((driving.engineShare * 100).rounded())) % of the last \(Self.minutes(driving.covered(now: now))))"
+    }
+
+    static func minutes(_ t: TimeInterval) -> String {
+        let s = max(0, Int(t.rounded()))
+        return "\(s / 60):\(String(format: "%02d", s % 60))"
+    }
+
+    private func describe(_ r: SceneReport, latency: TimeInterval) -> String {
+        let sounds = r.sounds.map { "\($0.label) (\($0.loudness), \($0.distance))" }.joined(separator: ", ")
+        var line = sounds.isEmpty ? "Quiet" : sounds
+        if r.speech.present, !r.speech.transcript.isEmpty { line += " · speech (\(r.speech.language)): \"\(r.speech.transcript)\"" }
+        line += " · engine \(r.engineOrRoadNoise ? "yes" : "no") · \(drivingText)"
+        if let b = pod?.bearing { line += " · pod \(Int(b.rounded()))° \(Direction.sector(b))" }
+        line += " · \(String(format: "%.1f", latency)) s"
+        return line
+    }
+
     // MARK: Text
 
     /// "Siren 85 % · 18 dB above background · 270° Left (pod, solid) · pod L 14 R 3 Rear 8 dB"
@@ -182,8 +366,8 @@ final class SensorBox: ObservableObject {
     }
 
     /// One line on the console (`xcrun devicectl device process launch --console …` or Xcode) and in the system log.
-    private static func log(_ text: String) {
-        print("[Sensor \(clock.string(from: Date()))] \(text)")
+    private static func log(_ text: String, tag: String = "Sensor") {
+        print("[\(tag) \(clock.string(from: Date()))] \(text)")
         fflush(stdout)
         logger.notice("\(text, privacy: .public)")
     }
@@ -195,3 +379,6 @@ final class SensorBox: ObservableObject {
         return f
     }()
 }
+
+/// All state is read and written on the main queue; background work (Gemini requests) hands its results back there.
+extension SensorBox: @unchecked Sendable {}

@@ -4,6 +4,7 @@ import SwiftUI
 /// pod's three levels, and whether the display is connected.
 struct SensorBoxView: View {
     @ObservedObject var box: SensorBox
+    @State private var typedKey = ""
 
     var body: some View {
         ScrollView {
@@ -18,7 +19,50 @@ struct SensorBoxView: View {
                     row(displayText, ok: box.displayConnected && box.displaySynced)
                 }
 
-                card("Hearing") {
+                if box.geminiKeySet {
+                    Label(box.drivingText, systemImage: box.driving.isDriving ? "car.fill" : "car")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(box.driving.isDriving ? .green : .secondary)
+                }
+
+                if box.geminiKeySet {
+                    card("Around you (Gemini)") {
+                        if let scene = box.scene {
+                            Text(scene.summary).font(.system(size: 17, weight: .semibold))
+                            if scene.sounds.isEmpty {
+                                Text("Quiet").foregroundStyle(.secondary)
+                            }
+                            ForEach(Array(scene.sounds.enumerated()), id: \.offset) { _, sound in
+                                HStack(alignment: .firstTextBaseline) {
+                                    Label(sound.label, systemImage: Self.symbol(for: sound.category))
+                                        .font(.system(size: 20, weight: sound.loudness == "loud" ? .bold : .semibold))
+                                    Spacer()
+                                    Text("\(sound.loudness) · \(sound.distance)").font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            }
+                            if let time = box.sceneTime {
+                                Text("Updated \(time.formatted(date: .omitted, time: .standard))").font(.caption).foregroundStyle(.secondary)
+                            }
+                        } else {
+                            Text(box.geminiStatus).foregroundStyle(.secondary)
+                        }
+                    }
+
+                    card("Speech") {
+                        if box.transcripts.isEmpty {
+                            Text("No speech yet").foregroundStyle(.secondary)
+                        }
+                        ForEach(box.transcripts.prefix(8)) { t in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(t.text).font(.system(size: 19, weight: .medium))
+                                Text("\(t.time.formatted(date: .omitted, time: .standard)) · \(t.language)")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+
+                card(box.geminiKeySet ? "Instant (Apple classifier)" : "Hearing") {
                     if box.heard.isEmpty {
                         Text("Nothing important").font(.system(size: 30, weight: .semibold)).foregroundStyle(.secondary)
                     } else {
@@ -57,6 +101,36 @@ struct SensorBoxView: View {
                     }
                 }
 
+                card("Gemini") {
+                    Text(box.geminiStatus).font(.subheadline)
+                    HStack {
+                        // The system paste button reads the clipboard without a permission prompt.
+                        PasteButton(payloadType: String.self) { strings in
+                            DispatchQueue.main.async { box.saveGeminiKey(strings.first ?? "") }
+                        }
+                        .labelStyle(.titleAndIcon)
+                        if box.geminiKeySet {
+                            Button("Check") { box.checkGeminiKey() }.buttonStyle(.bordered)
+                            Button("Remove", role: .destructive) { box.removeGeminiKey() }.buttonStyle(.bordered)
+                        }
+                    }
+                    if box.geminiKeySet {
+                        Picker("Clip every", selection: $box.geminiInterval) {
+                            ForEach(SensorBox.intervals, id: \.self) { Text("\(Int($0)) s").tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        Text("\(box.geminiModel) · \(box.geminiRequests) requests\(box.geminiLatency.map { String(format: " · last answer %.1f s", $0) } ?? "")")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        SecureField("…or type the key", text: $typedKey)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onSubmit { box.saveGeminiKey(typedKey); typedKey = "" }
+                        Text("Copy your Gemini API key on the Mac, then tap Paste here (Universal Clipboard). It is stored in this iPhone's Keychain only.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+
                 card("Calibrate the pod") {
                     Text("Play a steady sound right above the middle of the pod, then tap Calibrate (5 seconds).")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -76,7 +150,9 @@ struct SensorBoxView: View {
                     }
                 }
 
-                Text("Only sound names and loudness leave this phone, never audio. Keep it plugged in with the screen on, next to the pod.")
+                Text(box.geminiKeySet
+                     ? "With the Gemini key set, a \(Int(box.geminiInterval))-second audio clip goes to Google Gemini every \(Int(box.geminiInterval)) seconds for analysis. The display only gets sound names and loudness. Keep this phone plugged in with the screen on, next to the pod."
+                     : "Only sound names and loudness leave this phone, never audio. Keep it plugged in with the screen on, next to the pod.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             .padding(22)
@@ -115,6 +191,26 @@ struct SensorBoxView: View {
     }
 
     // MARK: Pieces
+
+    static func symbol(for category: String) -> String {
+        switch category {
+        case "engine", "vehicle": return "car"
+        case "road": return "road.lanes"
+        case "siren_alarm": return "light.beacon.max"
+        case "horn": return "horn"
+        case "speech": return "person.wave.2"
+        case "music": return "music.note"
+        case "water": return "drop"
+        case "wind_weather": return "wind"
+        case "animal": return "pawprint"
+        case "nature": return "leaf"
+        case "household": return "house"
+        case "machine_tool": return "wrench.and.screwdriver"
+        case "impact": return "burst"
+        case "electronic": return "speaker.wave.2"
+        default: return "waveform"
+        }
+    }
 
     private func row(_ text: String, ok: Bool) -> some View {
         Label {

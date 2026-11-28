@@ -194,6 +194,8 @@ final class SceneReceiver: NSObject, ObservableObject {
     private var browser: MCNearbyServiceBrowser?
     private var sources: [MCPeerID: Bool] = [:]
     private var invitedAt: [MCPeerID: Date] = [:]
+    /// When the last invitation went out; cleared when it connects or fails.
+    private var pendingInvite: Date?
     private var lastSeq: Int?
     private var timer: Timer?
     private var lastFrame: Double?
@@ -315,13 +317,29 @@ final class SceneReceiver: NSObject, ObservableObject {
     }
 
     private func inviteBestSource() {
-        guard let session, let browser, session.connectedPeers.isEmpty else { return }
+        guard var session, let browser else { return }
+        // Showing a simulator while a real iPhone is in sight (someone else's simulator on the same Wi-Fi): switch.
+        let connected = session.connectedPeers
+        if !connected.isEmpty, connected.allSatisfy({ sources[$0] == true }), let device = sources.first(where: { !$0.value })?.key {
+            AppModel.log("surround: a real iPhone is in sight, leaving simulator \(connected[0].displayName)")
+            session.disconnect()
+            session = MCSession(peer: peerID, securityIdentity: nil, encryptionPreference: .required)
+            session.delegate = self
+            self.session = session
+            invitedAt[device] = nil
+            pendingInvite = nil
+            lastSeq = nil
+            status = .searching
+        }
         let now = Date()
+        // One invitation at a time: two at once can both connect, and then the wrong one may win.
+        guard session.connectedPeers.isEmpty, now.timeIntervalSince(pendingInvite ?? .distantPast) > 8 else { return }
         let candidates = sources.filter { now.timeIntervalSince(invitedAt[$0.key] ?? .distantPast) > 8 }
         // A real iPhone before a simulator.
         guard let best = candidates.min(by: { ($0.value ? 1 : 0, $0.key.displayName) < ($1.value ? 1 : 0, $1.key.displayName) })?.key
         else { return }
         invitedAt[best] = now
+        pendingInvite = now
         status = .connecting(Self.shortName(best.displayName))
         browser.invitePeer(best, to: session, withContext: nil, timeout: 8)
     }
@@ -340,6 +358,7 @@ extension SceneReceiver: MCSessionDelegate {
         AppModel.log("surround: \(peerID.displayName) \(names[state] ?? "?")")
         DispatchQueue.main.async { [weak self] in
             guard let self, session === self.session else { return }
+            if state != .connecting { self.pendingInvite = nil }
             switch state {
             case .connected: self.status = .connected(Self.shortName(peerID.displayName))
             case .connecting: self.status = .connecting(Self.shortName(peerID.displayName))
@@ -367,7 +386,8 @@ extension SceneReceiver: MCNearbyServiceBrowserDelegate {
             guard let self, browser === self.browser, info?["role"] == "scene-source" else { return }
             AppModel.log("surround: found iPhone \(peerID.displayName)\(info?["sim"] == "1" ? " (simulator)" : "")")
             self.sources[peerID] = info?["sim"] == "1"
-            self.inviteBestSource()
+            // Peers are reported one by one: wait a moment so a real iPhone found right after a simulator still wins.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.inviteBestSource() }
         }
     }
 

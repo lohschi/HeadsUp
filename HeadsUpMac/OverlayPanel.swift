@@ -60,6 +60,10 @@ enum ScreenSpot {
     /// Minor sounds (info) get a small grey circle.
     static let minorDiameter: CGFloat = 42
 
+    /// Gap between the circle and the screen edge. Minor sounds sit close to the edge, out of the way; at the
+    /// bottom that puts them lower on the screen.
+    static func edgeGap(for urgency: Urgency) -> CGFloat { urgency == .info ? 6 : 26 }
+
     static func diameter(for urgency: Urgency) -> CGFloat {
         switch urgency {
         case .emergency: return emergencyDiameter
@@ -70,9 +74,9 @@ enum ScreenSpot {
 
     /// The point on the edge of `area` in the sound's direction, seen from the middle of the screen.
     /// No direction: top middle. Stereo (ahead and behind can't be told apart): middle of the left or right side.
-    static func point(for place: SoundPlace, in area: CGRect, diameter: CGFloat = diameter) -> CGPoint {
+    static func point(for place: SoundPlace, in area: CGRect, diameter: CGFloat = diameter, gap: CGFloat = 26) -> CGPoint {
         // Distance from the circle's centre to the edge of the usable area.
-        let inset = 26 + diameter / 2
+        let inset = gap + diameter / 2
         let centre = CGPoint(x: area.midX, y: area.midY)
         let halfW = area.width / 2 - inset, halfH = area.height / 2 - inset
         guard let bearing = place.bearing else { return CGPoint(x: centre.x, y: area.minY + inset) }
@@ -138,7 +142,8 @@ struct OverlayView: View {
         var result: [UUID: CGPoint] = [:]
         let centre = CGPoint(x: area.midX, y: area.midY)
         for alert in model.alerts {
-            var p = ScreenSpot.point(for: alert.place, in: area, diameter: ScreenSpot.diameter(for: alert.urgency))
+            var p = ScreenSpot.point(for: alert.place, in: area, diameter: ScreenSpot.diameter(for: alert.urgency),
+                                     gap: ScreenSpot.edgeGap(for: alert.urgency))
             var tries = 0
             while placed.contains(where: { hypot($0.x - p.x, $0.y - p.y) < 110 }) && tries < 4 {
                 let v = CGPoint(x: centre.x - p.x, y: centre.y - p.y)

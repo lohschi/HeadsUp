@@ -667,7 +667,7 @@ final class AppModel: ObservableObject {
             (.doorbell, "Doorbell", .important, SoundPlace(bearing: 270, confidence: 0.8, distance: "another room", source: "test")),
             (.alarm, "Smoke alarm", .urgent, SoundPlace(bearing: 180, confidence: 0.7, distance: "another room", source: "test")),
             (.voice, "Someone calling you", .important, SoundPlace(bearing: 40, confidence: 0.6, distance: "in the room", source: "test")),
-            (.cat, "Cat meowing", .info, SoundPlace(bearing: 315, confidence: 0.7, distance: "in the room", source: "test")),
+            (.cat, "Cat meowing", .info, SoundPlace(bearing: 200, confidence: 0.7, distance: "in the room", source: "test")),
             (.dog, "Dog barking", .important, SoundPlace(bearing: 135, confidence: 0.8, distance: "outside", source: "test")),
             (.phone, "Phone ringing", .important, SoundPlace(bearing: nil, distance: "in the room")),
         ]

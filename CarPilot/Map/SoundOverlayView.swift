@@ -12,6 +12,7 @@ final class SoundOverlayView: UIView {
     private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
     /// Set at the start of each frame from DisplaySettings: stronger outlines, brighter glows.
     private var highContrast = false
+    private let rings = SoundRingRenderer()
 
     override func draw(_ rect: CGRect) {
         guard let engine, let host, let ctx = UIGraphicsGetCurrentContext() else { return }
@@ -19,6 +20,10 @@ final class SoundOverlayView: UIView {
         let safe = bounds.inset(by: safeAreaInsets).inset(by: contentInsets).insetBy(dx: 8, dy: 8)
         guard safe.width > 40, safe.height > 40 else { return }
         highContrast = DisplaySettings.highContrast(for: traitCollection)
+        if host.showsRings {
+            rings.draw(ctx, in: safe, engine: engine, traits: traitCollection, highContrast: highContrast)
+            return
+        }
         // "Larger bubbles" scales every bubble; the clamp keeps them on a small CarPlay screen.
         let base = clamp(safe.width / 520, 0.75, 1.15) * DisplaySettings.bubbleScale
 

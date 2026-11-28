@@ -14,6 +14,10 @@ final class SoundMapView: UIView {
     var cameraDistance: CLLocationDistance = 520
     var cameraPitch: CGFloat = 55
     var lookAhead: Double = 55
+    /// Whether this screen may replace the map with the rings view. CarPlay turns this off: Apple only lets navigation
+    /// apps draw a map there, so CarPlay always shows the map with the edge cards.
+    var allowsRings = true
+    var showsRings: Bool { allowsRings && DisplaySettings.ringView }
     /// Extra room kept free of bubbles, for controls drawn on top of the map (the iPhone's top bar).
     var contentInsets: UIEdgeInsets = .zero {
         didSet { overlay.contentInsets = contentInsets }
@@ -74,6 +78,9 @@ final class SoundMapView: UIView {
     }
 
     fileprivate func step() {
+        // Rings view: no map, a plain background behind the rings.
+        let rings = showsRings
+        if mapView.isHidden != rings { mapView.isHidden = rings }
         if engine.location.revision != cameraRevision { updateCamera(animated: cameraRevision >= 0) }
         overlay.setNeedsDisplay()
     }

@@ -133,6 +133,7 @@ final class CarMapViewController: UIViewController {
 
     override func loadView() {
         let map = SoundMapView(engine: engine)
+        map.allowsRings = false  // CarPlay must show a map (Apple's rule for navigation apps)
         // The CarPlay screen is wide and short: look a little further ahead.
         map.cameraDistance = 460
         map.lookAhead = 45

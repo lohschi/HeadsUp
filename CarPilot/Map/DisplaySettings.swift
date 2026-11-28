@@ -6,6 +6,10 @@ enum DisplaySettings {
     static let largerBubblesKey = "display.largerBubbles"
     static let highContrastKey = "display.highContrast"
     static let onboardingDoneKey = "onboarding.done"
+    static let ringViewKey = "display.ringView"
+
+    /// Rings around the car instead of the map (on unless switched off).
+    static var ringView: Bool { UserDefaults.standard.object(forKey: ringViewKey) as? Bool ?? true }
 
     /// Bigger sound bubbles on the map.
     static var largerBubbles: Bool { UserDefaults.standard.bool(forKey: largerBubblesKey) }

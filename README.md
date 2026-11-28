@@ -1,6 +1,8 @@
 # Zubackend
 
-## CarPilot
+## HeadsUp
+
+Code name in the repo: CarPilot (folders, target, bundle id and Swift types keep that name).
 
 A CarPlay app for deaf and hard-of-hearing drivers. It listens for important sounds around the car and shows them on a navigation-style map, on the CarPlay screen and on the iPhone:
 

@@ -2,17 +2,22 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>HeadsUp listens for sirens, horns and other important sounds around the car and shows them on screen. Audio is analysed on your iPhone and never recorded or sent anywhere.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>HeadsUp uses your location to show the map around the car, so sounds appear where they come from.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>HeadsUp connects to the other phones in your car over the local network, so they can work together as ears and show where sounds come from. Only loudness and sound names are shared, never audio.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_headsup-ears._tcp</string>
 		<string>_headsup-ears._udp</string>
 	</array>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>HeadsUp connects to the other phones in your car over the local network, so they can work together as ears and show where sounds come from. Only loudness and sound names are shared, never audio.</string>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>CarPilot uses your location to show the map around the car, so sounds appear where they come from.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>CarPilot listens for sirens, horns and other important sounds around the car and shows them on screen. Audio is analysed on your iPhone and never recorded or sent anywhere.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>location</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -32,10 +37,5 @@
 			</array>
 		</dict>
 	</dict>
-	<key>UIBackgroundModes</key>
-	<array>
-		<string>audio</string>
-		<string>location</string>
-	</array>
 </dict>
 </plist>

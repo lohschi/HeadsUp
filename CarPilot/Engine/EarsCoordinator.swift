@@ -71,9 +71,6 @@ final class EarsCoordinator: ObservableObject {
     }
 
     @Published var showSetup = false
-    @Published var showOverlay: Bool {
-        didSet { UserDefaults.standard.set(showOverlay, forKey: "ears.overlay") }
-    }
 
     @Published private(set) var statuses: [EarStatus] = []
     @Published private(set) var arrow: FusedArrow?
@@ -135,7 +132,6 @@ final class EarsCoordinator: ObservableObject {
         let role = defaults.string(forKey: "ears.role").flatMap(DeviceRole.init(rawValue:)) ?? .hub
         self.role = role
         position = defaults.string(forKey: "ears.position").flatMap(EarPosition.init(rawValue:)) ?? (role == .hub ? .center : .rear)
-        showOverlay = defaults.bool(forKey: "ears.overlay")
         let source = defaults.string(forKey: "ears.directionSource").flatMap(DirectionSource.init(rawValue:)) ?? .automatic
         directionSource = source
         let args = ProcessInfo.processInfo.arguments

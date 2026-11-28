@@ -18,7 +18,6 @@ final class SoundOverlayView: UIView {
     private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
     /// Set at the start of each frame from DisplaySettings: brighter, thicker lights.
     private var highContrast = false
-    private let rings = SoundRingRenderer()
 
     override func draw(_ rect: CGRect) {
         guard let engine, let host, let ctx = UIGraphicsGetCurrentContext() else { return }
@@ -36,19 +35,6 @@ final class SoundOverlayView: UIView {
         let border = Border(rect: area.insetBy(dx: 10 * scale, dy: 10 * scale), radius: 28 * scale)
         let car = host.carPoint
 
-        if host.showsRings {
-            // Radar on top of the map, around the car: the edge lights for sounds with a direction, then the rings
-            // (which draw the car and the "around you" sounds themselves). Leave room for labels (~34 pt) outside the outer ring.
-            for ev in ordered {
-                if let bearing = ev.bearing {
-                    drawEdgeLight(ctx, ev: ev, bearing: bearing, area: area, border: border, scale: scale, t: t)
-                }
-            }
-            let room = min(car.x - area.minX, area.maxX - car.x, car.y - area.minY, area.maxY - car.y)
-            let radius = clamp(room - 34, 60, 230)
-            rings.draw(ctx, in: area, center: car, radius: radius, engine: engine, traits: traitCollection, highContrast: highContrast)
-            return
-        }
         var aroundCount = 0
 
         for ev in ordered {

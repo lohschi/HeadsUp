@@ -58,12 +58,6 @@ struct EarsSetupView: View {
                     } footer: {
                         Text("Phones hear differently. Play a steady sound (for example a siren video) from the middle of the car, then tap Calibrate. Afterwards a sound from the middle shows no direction, so a more sensitive phone can't pull every arrow towards itself.")
                     }
-
-                    Section {
-                        Toggle("Show phones on the map", isOn: $ears.showOverlay)
-                    } footer: {
-                        Text("A small diagram of the car with each phone's loudness and the direction they agree on. Handy for demos.")
-                    }
                 }
             }
             .navigationTitle("Ears")

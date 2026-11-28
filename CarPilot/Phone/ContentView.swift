@@ -107,7 +107,6 @@ private struct ControlsMenu: View {
     @AppStorage(DisplaySettings.largerBubblesKey) private var largerBubbles = false
     @AppStorage(DisplaySettings.highContrastKey) private var highContrast = false
     @AppStorage(DisplaySettings.onboardingDoneKey) private var onboardingDone = false
-    @AppStorage(DisplaySettings.ringViewKey) private var ringView = true
     @ScaledMetric(relativeTo: .caption) private var typeScale: CGFloat = 1
 
     var body: some View {
@@ -121,7 +120,6 @@ private struct ControlsMenu: View {
             }
             EarsMenuItems()  // phones as ears
             Section("Display") {
-                Toggle("Radar around the car", isOn: $ringView)
                 Toggle("Larger bubbles", isOn: $largerBubbles)
                 Toggle("High contrast", isOn: $highContrast)
                 Button { onboardingDone = false } label: { Label("Show intro again", systemImage: "questionmark.circle") }

@@ -20,6 +20,7 @@ struct ContentView: View {
             .padding(.vertical, 14)
         }
         .background(Color(Palette.bg).ignoresSafeArea())
+        .earsOverlays()  // phones as ears (Engine/EarsCoordinator, Ears/)
     }
 }
 
@@ -94,6 +95,7 @@ private struct ControlsMenu: View {
                 ForEach(SoundEngine.Mode.allCases) { Text($0.title).tag($0) }
             }
             Toggle("Guess direction with iPhone mics", isOn: $engine.estimateDirection)
+            EarsMenuItems()  // phones as ears
             Section("Test a sound") {
                 ForEach(SoundKind.allCases) { kind in
                     Button { engine.trigger(kind) } label: { Label(kind.label, systemImage: kind.symbol) }

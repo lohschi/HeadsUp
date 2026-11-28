@@ -74,7 +74,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func showTestSounds() {
         let items: [CPListItem] = SoundKind.allCases.map { kind in
             let item = CPListItem(text: kind.label, detailText: kind.urgency == .critical ? "Critical" : "Warning",
-                                  image: Self.symbol(kind.symbol, color: Palette.color(for: kind.urgency)))
+                                  image: Self.symbol(kind.symbol, color: Palette.color(for: kind)))
             item.handler = { [weak self] _, done in
                 self?.engine.trigger(kind)
                 done()
@@ -135,6 +135,7 @@ final class CarMapViewController: UIViewController {
         let map = SoundMapView(engine: engine)
         // The CarPlay screen is wide and short: look a little further ahead.
         map.cameraDistance = 460
+        map.showsWords = true  // a one-word label next to each icon: CarPlay has no alert panel
         map.lookAhead = 45
         view = map
     }

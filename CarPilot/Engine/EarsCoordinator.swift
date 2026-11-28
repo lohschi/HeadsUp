@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import os
 
 /// One phone as shown in the setup screen and the debug overlay.
 struct EarStatus: Identifiable, Equatable {
@@ -167,7 +168,10 @@ final class EarsCoordinator: ObservableObject {
         fusion.source = source
         pod.useFake = useFakePod
         pod.onPacket = { [weak self] in self?.addPodPacket($0) }
-        pod.onStateChange = { [weak self] in self?.podStatus.link = $0 }
+        pod.onStateChange = { [weak self] state in
+            self?.podStatus.link = state
+            Self.log("Sensor pod: \(state.title)")
+        }
 
         peers.onReading = { [weak self] in self?.addEarReading($0) }
         peers.onPod = { [weak self] in self?.addRelayedPod($0) }
@@ -222,6 +226,10 @@ final class EarsCoordinator: ObservableObject {
             // The simulated siren stands in for this phone's microphone (see fakePhoneSirenTick); a display-only hub
             // doesn't listen at all.
             guard !fakePhoneSiren, !displayOnly else { return }
+            if !hasActiveEars, !r.detections.isEmpty {
+                let heard = r.detections.sorted { $0.value > $1.value }.map { "\($0.key.label) \(Int(($0.value * 100).rounded())) %" }
+                Self.log("\(heard.joined(separator: ", ")) · \(Int((r.level - r.noiseFloor).rounded())) dB above background · no pod, no direction from it")
+            }
             add(DeviceReading(deviceID: DeviceIdentity.id, name: "This phone", position: position.point, time: PeerLink.now,
                               detections: r.detections, level: r.level, floor: r.noiseFloor))
         }
@@ -248,7 +256,39 @@ final class EarsCoordinator: ObservableObject {
         // direction then uses the pod's last second.
         guard !isPod, hasActiveEars else { return }
         let fused = fusion.fuse(readings, now: now)
+        for f in fused { Self.log(describe(f)) }
         onFused?(fused)
+    }
+
+    // MARK: Console
+
+    /// One line per event on the app's console (`xcrun devicectl device process launch --console …`, or Xcode's
+    /// debug area), for checking the pod and the classifier from a terminal.
+    private static func log(_ text: String) {
+        print("[HeadsUp \(clock.string(from: Date()))] \(text)")
+        fflush(stdout)  // the console is a pipe when launched from a terminal; without this, lines arrive in blocks
+        logger.notice("\(text, privacy: .public)")
+    }
+
+    private static let logger = Logger(subsystem: "de.hackatum.carpilot", category: "ears")
+
+    private static let clock: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+
+    private func describe(_ f: FusedSound) -> String {
+        var line = "\(f.kind.label) \(Int((f.confidence * 100).rounded())) % · \(Int(f.prominence.rounded())) dB above background"
+        if let b = f.bearing {
+            line += " · \(Int(b.rounded()))° \(Direction.sector(b)) (\(f.origin == .pod ? "pod" : "phones"), \(f.isSolid ? "solid" : "weak"))"
+        } else {
+            line += " · no direction (\(f.origin == .pod ? "pod: levels too similar" : "phones"))"
+        }
+        if let p = podLevels {
+            line += " · pod L \(Int(p.left.rounded())) R \(Int(p.right.rounded())) Rear \(Int(p.rear.rounded())) dB"
+        }
+        return line
     }
 
     private static func isFresh(_ time: TimeInterval, now: TimeInterval, within seconds: TimeInterval) -> Bool {

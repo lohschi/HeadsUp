@@ -8,9 +8,15 @@ final class SoundEngine: ObservableObject {
     static let shared = SoundEngine()
 
     enum Mode: String, CaseIterable, Identifiable {
-        case live, demo
+        case live, demo, replay
         var id: String { rawValue }
-        var title: String { self == .live ? "Live microphone" : "Demo drive" }
+        var title: String {
+            switch self {
+            case .live: return "Live microphone"
+            case .demo: return "Demo drive"
+            case .replay: return "Recorded drive"
+            }
+        }
     }
 
     enum ListenerState: Equatable {
@@ -40,6 +46,9 @@ final class SoundEngine: ObservableObject {
 
     @Published private(set) var listenerState: ListenerState = .off
     @Published private(set) var alert: SoundAlert?
+    /// Recorded drive: seconds into the recording (updated twice a second), and whether it is skipping a quiet stretch.
+    @Published private(set) var replayClock: Double = 0
+    @Published private(set) var replayFastForward = false
 
     /// All current sounds. Read by the map views every frame.
     private(set) var events: [SoundEvent] = []
@@ -59,6 +68,10 @@ final class SoundEngine: ObservableObject {
     /// [watch branch] Cabin sounds only count after a long run (turn signal > 20 s). See CabinSoundGate.swift.
     private var cabinGate = CabinSoundGate()
     private var started = false
+    private var replay = DriveReplay.load().map(ReplayPlayer.init)
+    /// Replay event index → SoundEvent id, so each recorded sound keeps one bubble.
+    private var replayIDs: [Int: Int] = [:]
+    private var replayLocationClock = 0.0
 
     private init() {
         #if targetEnvironment(simulator)
@@ -106,6 +119,7 @@ final class SoundEngine: ObservableObject {
             updateAlert()
             return
         }
+        if mode != .replay && location.isSimulating { location.simulate(nil) }
         switch mode {
         case .live:
             events.removeAll { !$0.isLive }
@@ -113,6 +127,12 @@ final class SoundEngine: ObservableObject {
         case .demo:
             stopListening()
             sim.playScene(events: &events, nextID: makeID)
+        case .replay:
+            stopListening()
+            events.removeAll()
+            replayIDs = [:]
+            replay?.restart()
+            updateReplay(dt: 0)
         }
         updateAlert()
     }
@@ -181,6 +201,7 @@ final class SoundEngine: ObservableObject {
         time += dt
 
         sim.update(dt: dt, events: &events, spawning: mode == .demo && ears.role == .hub, nextID: makeID)
+        if mode == .replay && ears.role == .hub { updateReplay(dt: dt) }
         for i in events.indices where events[i].isLive { events[i].age += dt }
         events.removeAll { $0.age >= $0.life }
         trimEvents()
@@ -190,6 +211,48 @@ final class SoundEngine: ObservableObject {
             alertClock = 0
             updateAlert()
         }
+    }
+
+    // MARK: Recorded drive
+
+    /// Moves the car along the recorded route and shows the sounds that were playing at that moment.
+    private func updateReplay(dt: Double) {
+        guard var player = replay else { return }
+        let before = player.time
+        player.advance(dt)
+        replay = player
+        let t = player.time
+        if t < before { events.removeAll(); replayIDs = [:] }  // looped
+
+        // The map camera animates between positions, so a few updates a second are enough.
+        replayLocationClock += dt
+        if dt == 0 || replayLocationClock >= 0.5 {
+            replayLocationClock = 0
+            let pose = player.replay.pose(at: t)
+            location.simulate(pose.coordinate, heading: pose.heading)
+            replayClock = t
+            replayFastForward = player.isFastForwarding
+        }
+
+        for (index, e) in player.replay.active(at: t) {
+            guard let kind = e.soundKind else { continue }
+            let remaining = e.end - t
+            if let id = replayIDs[index], let i = events.firstIndex(where: { $0.id == id }) {
+                events[i].life = events[i].age + remaining + 0.3
+                continue
+            }
+            var ev = SoundEvent(id: makeID(), kind: kind, isLive: true, life: remaining + 0.3, seed: Double.random(in: 0..<100))
+            ev.prominence = max(2, e.prominence - 6)  // same scale as live: dB above background minus the 6 dB margin
+            ev.confidence = 1
+            ev.directionSolid = e.bearing != nil && e.strength >= 0.3
+            if let b = e.bearing {
+                let r = 60 - 45 * ev.loudness, a = b * .pi / 180
+                ev.position = [r * sin(a), r * cos(a)]
+            }
+            replayIDs[index] = ev.id
+            events.append(ev)
+        }
+        // Live-style events age in tick(); replay events are live events, so nothing else to do here.
     }
 
     private func trimEvents() {

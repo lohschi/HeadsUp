@@ -88,6 +88,10 @@ private struct StatusPill: View {
 
     private var status: (String, Color) {
         if engine.mode == .demo { return ("Demo drive", Color(Palette.warn)) }
+        if engine.mode == .replay {
+            let t = Int(engine.replayClock)
+            return ("Recorded drive \(t / 60):\(String(format: "%02d", t % 60))\(engine.replayFastForward ? " ››" : "")", Color(Palette.accent))
+        }
         switch engine.listenerState {
         case .listening(let stereo): return (stereo ? "Listening · stereo" : "Listening", Color(Palette.ok))
         case .needsPermission: return ("Waiting for mic", Color(Palette.warn))

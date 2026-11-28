@@ -14,10 +14,23 @@ struct EarReading: Codable {
     let floor: Double
 }
 
+/// The sensor pod's latest packet, forwarded by the ear the pod is connected to (the "sensor box": an iPhone with the
+/// pod next to it). 10 a second. The packet bytes are exactly what the pod sent over BLE (docs/sensor-pod-ble.md).
+struct PodRelay: Codable {
+    let deviceID: String
+    let name: String
+    /// When the ear received it, on the hub's clock.
+    let hubTime: TimeInterval
+    let packet: Data
+}
+
 private enum PeerMessage: Codable {
     case reading(EarReading)
     case ping(id: Int, sent: TimeInterval)
     case pong(id: Int, sent: TimeInterval, hubTime: TimeInterval)
+    case pod(PodRelay)
+    /// Hub → ears: a command for the sensor pod (PodCommand raw value).
+    case podCommand(UInt8)
 }
 
 /// Connects phones in the car without internet (Apple's MultipeerConnectivity: Wi-Fi and Bluetooth, peer to peer).
@@ -29,6 +42,10 @@ final class PeerLink: NSObject {
 
     /// Hub: an ear's reading arrived.
     var onReading: ((EarReading) -> Void)?
+    /// Hub: an ear forwarded a sensor pod packet.
+    var onPod: ((PodRelay) -> Void)?
+    /// Ear: the hub sent a command for the sensor pod.
+    var onPodCommand: ((UInt8) -> Void)?
     /// Connection count changed.
     var onChange: (() -> Void)?
 
@@ -45,6 +62,10 @@ final class PeerLink: NSObject {
     private var pingTimer: Timer?
     private var pingID = 0
     private var offsetSamples: [TimeInterval] = []
+    /// Ear: hubs seen while browsing. An iPhone display (`kind: display`) wins over the Mac's EarHub, which advertises
+    /// the same role for its desk overlay: an ear joins a Mac only when no iPhone display shows up within a few seconds.
+    private var displayHubs: Set<MCPeerID> = []
+    private var otherHubs: Set<MCPeerID> = []
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
@@ -67,7 +88,7 @@ final class PeerLink: NSObject {
         self.session = session
         switch role {
         case .hub:
-            let advertiser = MCNearbyServiceAdvertiser(peer: peerID, discoveryInfo: ["role": "hub"], serviceType: Self.serviceType)
+            let advertiser = MCNearbyServiceAdvertiser(peer: peerID, discoveryInfo: ["role": "hub", "kind": "display"], serviceType: Self.serviceType)
             advertiser.delegate = self
             advertiser.startAdvertisingPeer()
             self.advertiser = advertiser
@@ -94,6 +115,8 @@ final class PeerLink: NSObject {
         role = nil
         connectedNames = []
         offsetSamples = []
+        displayHubs = []
+        otherHubs = []
         clockOffset = 0
         clockSynced = false
         onChange?()
@@ -102,6 +125,17 @@ final class PeerLink: NSObject {
     /// Ear: send a reading to the hub. Unreliable mode: a lost reading is replaced half a second later anyway.
     func send(_ reading: EarReading) {
         send(.reading(reading), reliable: false)
+    }
+
+    /// Ear: forward a sensor pod packet to the hub. Unreliable: the next one comes 100 ms later.
+    func send(pod: PodRelay) {
+        send(.pod(pod), reliable: false)
+    }
+
+    /// Hub: ask the ears to pass a command on to their sensor pod.
+    func sendPodCommand(_ raw: UInt8) {
+        guard role == .hub else { return }
+        send(.podCommand(raw), reliable: true)
     }
 
     // MARK: Messages
@@ -121,10 +155,16 @@ final class PeerLink: NSObject {
         switch message {
         case .reading(let reading):
             if role == .hub { onReading?(reading) }
+        case .pod(let relay):
+            if role == .hub { onPod?(relay) }
+        case .podCommand(let raw):
+            if role == .ear { onPodCommand?(raw) }
         case .ping(let id, let sent):
             if role == .hub { send(.pong(id: id, sent: sent, hubTime: Self.now), reliable: true, to: [peer]) }
         case .pong(_, let sent, let hubTime):
             guard role == .ear else { return }
+            // While an iPhone display is connected, only its clock counts.
+            if !displayHubs.isEmpty, !displayHubs.contains(peer), session?.connectedPeers.contains(where: displayHubs.contains) == true { return }
             // NTP-style: the hub's clock read happened about halfway through the round trip.
             let now = Self.now, roundTrip = now - sent
             guard roundTrip >= 0, roundTrip < 0.5 else { return }
@@ -178,10 +218,27 @@ extension PeerLink: MCNearbyServiceBrowserDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self, let session = self.session, browser === self.browser, info?["role"] == "hub",
                   !session.connectedPeers.contains(peerID) else { return }
-            browser.invitePeer(peerID, to: session, withContext: nil, timeout: 10)
+            if info?["kind"] == "display" {
+                self.displayHubs.insert(peerID)
+                browser.invitePeer(peerID, to: session, withContext: nil, timeout: 10)
+                // Leave a Mac hub joined while no display was around.
+                for other in self.otherHubs where session.connectedPeers.contains(other) { session.cancelConnectPeer(other) }
+            } else {
+                self.otherHubs.insert(peerID)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                    guard let self, let session = self.session, browser === self.browser, self.displayHubs.isEmpty,
+                          self.otherHubs.contains(peerID), !session.connectedPeers.contains(peerID) else { return }
+                    browser.invitePeer(peerID, to: session, withContext: nil, timeout: 10)
+                }
+            }
         }
     }
 
-    func browser(_ browser: MCNearbyServiceBrowser, lostPeer peerID: MCPeerID) {}
+    func browser(_ browser: MCNearbyServiceBrowser, lostPeer peerID: MCPeerID) {
+        DispatchQueue.main.async { [weak self] in
+            self?.displayHubs.remove(peerID)
+            self?.otherHubs.remove(peerID)
+        }
+    }
     func browser(_ browser: MCNearbyServiceBrowser, didNotStartBrowsingForPeers error: Error) {}
 }

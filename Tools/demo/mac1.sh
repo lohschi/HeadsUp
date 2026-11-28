@@ -12,7 +12,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 DD=${HEADSUP_DERIVED_DATA:-$HOME/Library/Developer/Xcode/DerivedData/HeadsUp-demo}
 BUILD=1
-ARGS=(--surround --no-keychain)
+# --no-ear-hub: the sensor box (iPhone 12 in Ear mode) must join the display on Mac 2, not this Mac.
+ARGS=(--surround --no-keychain --no-ear-hub)
 for arg in "$@"; do
   case $arg in
     --no-build) BUILD=0 ;;

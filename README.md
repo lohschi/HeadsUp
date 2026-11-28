@@ -23,7 +23,7 @@ A CarPlay app for deaf and hard-of-hearing drivers, and for older drivers with a
 
 ### The demo setup
 
-A real iPhone 12 sits in the middle with the **sensor pod** (an ESP32-S3 with three sound sensors on the left, right and behind, see [Hardware/README.md](Hardware/README.md)). The iPhone says what a sound is; the pod says which side it comes from, over Bluetooth. The iPhone sends what it shows to two Macs: **Mac 1** shows a surround view of the sounds, **Mac 2** mirrors the iPhone, its Apple Watch and the CarPlay screen in simulators. Sounds appear on the iPhone and CarPlay as a light along the screen edge on their side. How to run it: [docs/demo-setup.md](docs/demo-setup.md).
+A **sensor box** sits in the middle: a real iPhone 12 as the microphone (HeadsUp in Ear mode: it says what a sound is) with the **sensor pod** next to it (an ESP32-S3 with three sound sensors on the left, right and behind, see [Hardware/README.md](Hardware/README.md): it says which side the sound comes from). Later the box becomes one small device. It sends only sound names and loudness to the driver's iPhone, here a simulator on **Mac 2** running the actual app with its Apple Watch and the CarPlay screen. **Mac 1** shows a surround view of the sounds. Sounds appear on the iPhone and CarPlay as a light along the screen edge on their side. How to run it: [docs/demo-setup.md](docs/demo-setup.md).
 
 ### Demo mode
 

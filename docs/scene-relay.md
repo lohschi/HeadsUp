@@ -14,7 +14,7 @@ The iPhone at the setup sends what it shows (its *scene*) to every screen nearby
 
   | Who | Advertises | Browses for |
   | --- | --- | --- |
-  | iPhone at the setup (scene source) | `role: scene-source`, `sim: 0` or `1` | – |
+  | The display (scene source): Mac 2's `-display` simulator, or a real iPhone | `role: scene-source`, `sim: 0` or `1` | – |
   | Mirror iPhone, Mac surround view | – | `role == scene-source` only |
   | iPhone hub (phones as ears), Mac `EarHub` | `role: hub` | – |
   | iPhone ear | – | `role == hub` only |

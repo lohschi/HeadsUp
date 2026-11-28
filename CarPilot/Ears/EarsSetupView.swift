@@ -17,14 +17,18 @@ struct EarsSetupView: View {
                     Picker("Where it sits", selection: $ears.position) {
                         ForEach(EarPosition.allCases) { Text($0.title).tag($0) }
                     }
+                    if ears.role == .hub {
+                        Toggle("Only show what the ears hear", isOn: $ears.displayOnly)
+                    }
                 } footer: {
                     Text(ears.role == .hub
                          ? "The display shows the map and CarPlay and listens too. Put up to three other phones around the car as ears: front left, front right and rear, ideally near the windows with the microphone facing out."
                          : "This phone only listens and sends loudness and sound names to the display. Never audio. Keep it plugged in with the screen on.")
                 }
 
+                SensorPodSection(ears: ears, isLive: engine.mode == .live || ears.role == .ear)
+
                 if ears.role == .hub {
-                    SensorPodSection(ears: ears, isLive: engine.mode == .live)
 
                     Section("Phones") {
                         if ears.statuses.isEmpty {
@@ -94,8 +98,8 @@ private struct SensorPodSection: View {
 
             if ears.directionSource != .phones {
                 HStack {
-                    Circle().fill(ears.podStatus.link.isConnected ? Color.green : Color.secondary).frame(width: 9, height: 9)
-                    Text(ears.podStatus.link.title)
+                    Circle().fill(ears.podStatus.isConnected ? Color.green : Color.secondary).frame(width: 9, height: 9)
+                    Text(ears.podStatus.summary)
                 }
                 .accessibilityElement(children: .combine)
 
@@ -118,7 +122,7 @@ private struct SensorPodSection: View {
                 Button(ears.podStatus.calibrating ? "Calibrating… keep the sound playing" : "Calibrate pod (5 seconds)") {
                     ears.calibratePod()
                 }
-                .disabled(!ears.podStatus.link.isConnected || ears.podStatus.calibrating)
+                .disabled(!ears.podStatus.isConnected || ears.podStatus.calibrating)
                 if ears.podStatus.calibrationFailed && !ears.podStatus.calibrating {
                     Label("Too quiet to compare. Play the sound louder and closer, right above the middle of the pod.", systemImage: "xmark.circle")
                         .foregroundStyle(.red)
@@ -126,12 +130,12 @@ private struct SensorPodSection: View {
                     Label("Calibrated (stored on the pod)", systemImage: "checkmark.circle").foregroundStyle(.green)
                 }
                 Button("Reset pod calibration", role: .destructive) { ears.resetPodCalibration() }
-                    .disabled(!ears.podStatus.link.isConnected)
+                    .disabled(!ears.podStatus.isConnected)
             }
         } header: {
             Text("Sensor pod")
         } footer: {
-            Text("The pod is a small box with microphones on the left, right and back. It tells which side a sound comes from; this phone still says what the sound is. Automatic uses the pod while it is connected and other phones otherwise. To calibrate, play a steady sound right above the middle of the pod and tap Calibrate.")
+            Text("The pod is a small box with microphones on the left, right and back. It tells which side a sound comes from; the phone still says what the sound is. Connect it to the display, or to an ear: the ear passes its levels on (the sensor box). Automatic uses the pod while it sends and other phones otherwise. To calibrate, play a steady sound right above the middle of the pod and tap Calibrate.")
         }
 
         #if DEBUG

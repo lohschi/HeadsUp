@@ -236,8 +236,12 @@ final class AppModel: ObservableObject {
         listener.start(deviceUID: deviceUID.isEmpty ? nil : deviceUID, geometry: arrayGeometry)
     }
 
+    /// --no-ear-hub: don't offer this Mac as a hub for iPhone ears. The demo's Mac 1 uses it, so the sensor box
+    /// (an iPhone in Ear mode) joins the display on Mac 2 and not this Mac.
+    private let earHubAllowed = !CommandLine.arguments.contains("--no-ear-hub")
+
     private func applyDirectionMode() {
-        if directionMode == .auto || directionMode == .iphones { earHub.start() } else { earHub.stop() }
+        if earHubAllowed && (directionMode == .auto || directionMode == .iphones) { earHub.start() } else { earHub.stop() }
         listener.updateGeometry(arrayGeometry, channels: audioStatus.channels)
         if arrayGeometry == nil { arrayPlace = nil }
     }

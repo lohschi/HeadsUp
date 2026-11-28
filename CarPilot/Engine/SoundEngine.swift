@@ -34,6 +34,8 @@ final class SoundEngine: ObservableObject {
         case denied
         case listening(stereo: Bool)
         case failed(String)
+        /// Display only: the microphone is off, the ears (the sensor box) listen. See `EarsCoordinator.displayOnly`.
+        case remote
     }
 
     @Published var mode: Mode {
@@ -123,6 +125,8 @@ final class SoundEngine: ObservableObject {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-mirror") { mode = .mirror } else if args.contains("-demo") { mode = .demo }
         if args.contains("-source") { shareScene = true }
+        // -display: the demo's display on Mac 2. Live, shares its scene, and only shows what the sensor box hears.
+        if args.contains("-display") { mode = .live; shareScene = true }
 
         relay.makeSnapshot = { [weak self] type, seq in
             self?.sceneSnapshot(type: type, seq: seq)
@@ -201,6 +205,11 @@ final class SoundEngine: ObservableObject {
     }
 
     func startListening() {
+        if ears.role == .hub && ears.displayOnly {
+            listener.stop()
+            listenerState = .remote
+            return
+        }
         switch AVAudioApplication.shared.recordPermission {
         case .granted:
             do {

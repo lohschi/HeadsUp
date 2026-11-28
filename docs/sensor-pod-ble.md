@@ -74,6 +74,8 @@ Other bytes are ignored.
 
 `CarPilot/Engine/SensorPodLink.swift` scans for the service, connects, subscribes, reconnects on its own and turns every packet into three `DeviceReading`s (`pod-left`, `pod-right`, `pod-rear`, positions from the measured layout, `level − floor = prominence`). `EarsCoordinator` combines them with the iPhone's own classifier result: the pod gives the direction, the iPhone gives the kind, confidence and loudness.
 
+The pod can connect to the display iPhone directly, or to an iPhone in **Ear** mode next to it (the "sensor box" in the demo). An ear forwards every packet unchanged (the same 20 bytes, plus its hub-clock time) over the phones-as-ears link (`PodRelay` in `PeerLink.swift`), and the display treats it like a directly connected pod. Calibrate and Reset on the display are passed back through the ear.
+
 ## Changing the protocol
 
 Bump `version` for any change in the packet layout, and keep the iPhone accepting the old version until every pod is reflashed. New fields go at the end; a packet longer than 20 bytes needs the central to negotiate a bigger MTU (iOS does that on its own, usually 185 bytes).

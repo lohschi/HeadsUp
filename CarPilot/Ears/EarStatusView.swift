@@ -23,6 +23,9 @@ struct EarStatusView: View {
 
             statusRow(connection.text, ok: connection.ok)
             statusRow(microphone.text, ok: microphone.ok)
+            if ears.directionSource != .phones {
+                statusRow(pod.text, ok: pod.ok)
+            }
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Hearing").font(.headline).foregroundStyle(Color(Palette.muted))
@@ -42,7 +45,7 @@ struct EarStatusView: View {
 
             Spacer()
 
-            Text("Only loudness and sound names go to the display, never audio. Keep this phone plugged in, with the screen on and the microphone facing outwards.")
+            Text("Only loudness, sound names and the sensor pod's levels go to the display, never audio. Keep this phone plugged in, with the screen on and the microphone facing outwards.")
                 .font(.footnote)
                 .foregroundStyle(Color(Palette.muted))
         }
@@ -58,13 +61,20 @@ struct EarStatusView: View {
         return ("Connected to the display", true)
     }
 
+    /// The sensor pod next to this phone. Its levels go to the display with this phone's readings.
+    private var pod: (text: String, ok: Bool) {
+        guard ears.podStatus.link.isConnected else { return ("Sensor pod: \(ears.podStatus.link.title.lowercased())", false) }
+        guard let p = ears.podLevels else { return ("Sensor pod connected", true) }
+        return ("Sensor pod · L \(Int(p.left.rounded())) R \(Int(p.right.rounded())) Rear \(Int(p.rear.rounded())) dB", true)
+    }
+
     private var microphone: (text: String, ok: Bool) {
         switch engine.listenerState {
         case .listening: return ("Microphone on", true)
         case .needsPermission: return ("Waiting for microphone permission", false)
         case .denied: return ("Microphone off: allow it in Settings", false)
         case .failed(let message): return ("Microphone error: \(message)", false)
-        case .off: return ("Microphone off", false)
+        case .off, .remote: return ("Microphone off", false)
         }
     }
 

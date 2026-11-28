@@ -77,6 +77,8 @@ private struct StatusPill: View {
     @EnvironmentObject private var engine: SoundEngine
     @Environment(\.openURL) private var openURL
     @ScaledMetric(relativeTo: .caption) private var typeScale: CGFloat = 1
+    /// Ears (the sensor box) connected to this display. Watched on its own: the ears object changes 10× a second.
+    @State private var earsConnected = 0
 
     var body: some View {
         let (text, color) = status
@@ -96,6 +98,7 @@ private struct StatusPill: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(text)
+        .onReceive(engine.ears.$connectedCount.removeDuplicates()) { earsConnected = $0 }
     }
 
     private var status: (String, Color) {
@@ -116,6 +119,9 @@ private struct StatusPill: View {
         case .denied: return ("Mic off · Settings", Color(Palette.crit))
         case .failed: return ("Mic error", Color(Palette.crit))
         case .off: return ("Not listening", Color(Palette.muted))
+        case .remote:
+            if engine.ears.useFakePod { return ("Fake sensor box", Color(Palette.warn)) }
+            return earsConnected > 0 ? ("Listening · sensor box", Color(Palette.ok)) : ("Waiting for sensor box", Color(Palette.warn))
         }
     }
 }

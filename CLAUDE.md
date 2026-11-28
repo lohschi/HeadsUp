@@ -137,6 +137,7 @@ See `Hardware/README.md` and `docs/sensor-pod-ble.md`. Key facts:
 
 **Gotchas seen**
 - A paired watch can wake the iPhone app in the background **without launch arguments**. That's why `mac2.sh` also writes the display's settings into the simulator's defaults (`ears.role`, `ears.displayOnly`, `mode`, `scene.share`, `ears.fakePod`, `ears.fakePhoneSiren`) and launches with `--terminate-running-process`. Keep both when changing the script.
+- A build with `CODE_SIGNING_ALLOWED=NO` (the build check above) has no CarPlay entitlement, so the app is missing from the simulator's CarPlay screen. Fine for checking that it compiles; for running it, build normally (as `mac2.sh` does).
 - The iOS simulator's CoreAudio can abort on mic start right after boot ("RPC timeout … deadlocked"); relaunch the app.
 - Auto mode may block destructive git actions (deleting remote branches, changing the remote URL); ask the owner to run those.
 - GitHub repo moved to `lohschi/HeadsUp`; the old URL redirects.

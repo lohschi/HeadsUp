@@ -3,7 +3,9 @@ import Combine
 import UIKit
 
 /// The CarPlay screen: the sound map as the base view of a map template, and buttons to switch between the live
-/// microphone and the demo drive.
+/// microphone, the demo drive, the recorded drive and Mirror (another iPhone's scene, see SceneRelay).
+/// `CarPlayPreview/` shows the same map in a CarPlay-sized frame on a plain simulator, because the CarPlay simulator
+/// doesn't work on the current runtimes.
 ///
 /// There are deliberately no pop-up alerts for sounds. While driving, the map has to show at a glance where a sound
 /// is: the bubble sits where the sound comes from and the screen edge facing it glows. A banner to read and tap away
@@ -58,12 +60,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func refreshButtons(mode: SoundEngine.Mode? = nil) {
         guard let mapTemplate else { return }
         let mode = mode ?? engine.mode
-        let titles: [SoundEngine.Mode: String] = [.live: "Live", .demo: "Demo", .replay: "Recorded"]
-        let modeButton = CPBarButton(title: titles[mode] ?? "Live") { [weak self] _ in
+        let modeButton = CPBarButton(title: mode.carPlayTitle) { [weak self] _ in
             guard let self else { return }
-            // Live → Demo → Recorded drive → Live
-            let all = SoundEngine.Mode.allCases
-            self.engine.mode = all[(all.firstIndex(of: self.engine.mode)! + 1) % all.count]
+            self.engine.mode = self.engine.mode.next
         }
         let soundsButton = CPBarButton(title: "Test") { [weak self] _ in self?.showTestSounds() }
         mapTemplate.leadingNavigationBarButtons = [modeButton]
@@ -119,6 +118,24 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let config = UIImage.SymbolConfiguration(pointSize: size, weight: .bold)
         return (UIImage(systemName: name, withConfiguration: config) ?? UIImage(systemName: "waveform", withConfiguration: config))?
             .withTintColor(color, renderingMode: .alwaysOriginal)
+    }
+}
+
+extension SoundEngine.Mode {
+    /// The one word on the CarPlay mode button (and in the CarPlay preview).
+    var carPlayTitle: String {
+        switch self {
+        case .live: return "Live"
+        case .demo: return "Demo"
+        case .replay: return "Recorded"
+        case .mirror: return "Mirror"
+        }
+    }
+
+    /// The mode button cycles Live → Demo → Recorded drive → Mirror → Live.
+    var next: SoundEngine.Mode {
+        let all = Self.allCases
+        return all[(all.firstIndex(of: self)! + 1) % all.count]
     }
 }
 

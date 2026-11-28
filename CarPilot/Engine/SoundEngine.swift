@@ -9,14 +9,23 @@ final class SoundEngine: ObservableObject {
 
     enum Mode: String, CaseIterable, Identifiable {
         case live, demo, replay
+        /// Shows what another iPhone running HeadsUp shows (its scene, sent by SceneRelay). No microphone here.
+        case mirror
         var id: String { rawValue }
         var title: String {
             switch self {
             case .live: return "Live microphone"
             case .demo: return "Demo drive"
             case .replay: return "Recorded drive"
+            case .mirror: return "Mirror of another iPhone"
             }
         }
+    }
+
+    /// Mirror mode: whether another iPhone's scene is arriving.
+    enum MirrorState: Equatable {
+        case waiting
+        case showing(source: String, mode: String)
     }
 
     enum ListenerState: Equatable {
@@ -53,6 +62,15 @@ final class SoundEngine: ObservableObject {
     @Published var replaySound: Bool {
         didSet { UserDefaults.standard.set(replaySound, forKey: "replaySound") }
     }
+    /// Send what this iPhone shows to Macs and mirror iPhones nearby (SceneRelay source). Not in Mirror mode.
+    @Published var shareScene: Bool {
+        didSet {
+            guard shareScene != oldValue else { return }
+            UserDefaults.standard.set(shareScene, forKey: "scene.share")
+            updateRelayRole()
+        }
+    }
+    @Published private(set) var mirrorState: MirrorState = .waiting
 
     /// All current sounds. Read by the map views every frame.
     private(set) var events: [SoundEvent] = []
@@ -77,6 +95,16 @@ final class SoundEngine: ObservableObject {
     private var replayIDs: [Int: Int] = [:]
     private var replayLocationClock = 0.0
     private var replayAudio: AVAudioPlayer?
+    /// Shares this iPhone's scene, or receives another one's in Mirror mode.
+    let relay = SceneRelay()
+    /// Mirror mode: where each sound should be (from the last snapshot); positions glide there every frame.
+    private var mirrorTargets: [Int: SIMD2<Double>] = [:]
+    /// Mirror mode: the event the source shows in its alert (nil: the source shows "All clear").
+    private var mirrorTopID: Int?
+    private var mirrorLastPacket: Double?
+    private var wasMirror = false
+    /// Mirror mode shows "Waiting for iPhone…" after this long without a snapshot.
+    static let mirrorTimeout = 3.0
 
     private init() {
         #if targetEnvironment(simulator)
@@ -87,6 +115,20 @@ final class SoundEngine: ObservableObject {
         mode = UserDefaults.standard.string(forKey: "mode").flatMap(Mode.init(rawValue:)) ?? fallback
         estimateDirection = UserDefaults.standard.object(forKey: "estimateDirection") as? Bool ?? true
         replaySound = UserDefaults.standard.object(forKey: "replaySound") as? Bool ?? true
+        // A real iPhone shares its scene unless switched off; a simulator only when asked (-source), so a developer's
+        // simulator doesn't compete with the real iPhone at a demo.
+        shareScene = UserDefaults.standard.object(forKey: "scene.share") as? Bool ?? !SceneRelay.isSimulator
+
+        // Launch arguments for the demo Macs (Tools/demo/mac2.sh). They apply to this launch only.
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-mirror") { mode = .mirror } else if args.contains("-demo") { mode = .demo }
+        if args.contains("-source") { shareScene = true }
+
+        relay.makeSnapshot = { [weak self] type, seq in
+            self?.sceneSnapshot(type: type, seq: seq)
+                ?? SceneSnapshot(type: type, seq: seq, t: Date().timeIntervalSince1970, mode: "live", source: "", events: [])
+        }
+        relay.onSnapshot = { [weak self] in self?.applyMirror($0) }
 
         listener.onReading = { [weak self] in self?.handleReading($0) }
         ears.onFused = { [weak self] in self?.ingestFused($0) }
@@ -118,6 +160,7 @@ final class SoundEngine: ObservableObject {
     private func applyMode() {
         guard started else { return }
         UIApplication.shared.isIdleTimerDisabled = true
+        updateRelayRole()
         // An ear only listens and sends; it shows no sounds itself, in either mode.
         if ears.role == .ear {
             events.removeAll()
@@ -127,6 +170,9 @@ final class SoundEngine: ObservableObject {
         }
         if mode != .replay && location.isSimulating { location.simulate(nil) }
         if mode != .replay { replayAudio?.stop(); replayAudio = nil }
+        // Mirrored sounds belong to the other iPhone: never keep them in another mode.
+        if wasMirror && mode != .mirror { events.removeAll() }
+        wasMirror = mode == .mirror
         switch mode {
         case .live:
             events.removeAll { !$0.isLive }
@@ -140,8 +186,18 @@ final class SoundEngine: ObservableObject {
             replayIDs = [:]
             replay?.restart()
             updateReplay(dt: 0)
+        case .mirror:
+            stopListening()
+            clearMirror()
         }
         updateAlert()
+    }
+
+    /// Source while sharing, mirror in Mirror mode, otherwise off. An ear never shares: the hub does.
+    private func updateRelayRole() {
+        guard started else { return }
+        let role: SceneRelay.Role = ears.role == .ear ? .off : mode == .mirror ? .mirror : shareScene ? .source : .off
+        relay.setRole(role)
     }
 
     func startListening() {
@@ -180,6 +236,7 @@ final class SoundEngine: ObservableObject {
     /// Adds one simulated sound. Works in both modes, so CarPlay can be tried without a real siren.
     func trigger(_ kind: SoundKind) {
         start()
+        guard mode != .mirror else { return }  // the mirror shows the other iPhone's sounds only
         if kind == .siren || kind == .train { events.removeAll { !$0.isLive && $0.kind.urgency == .critical } }
         var ev = sim.make(kind, id: makeID())
         ev.age = 0.05
@@ -190,6 +247,7 @@ final class SoundEngine: ObservableObject {
 
     func replayScene() {
         start()
+        guard mode != .mirror else { return }
         sim.playScene(events: &events, nextID: makeID)
         updateAlert()
     }
@@ -207,6 +265,10 @@ final class SoundEngine: ObservableObject {
         lastTick = now
         time += dt
 
+        if mode == .mirror && ears.role == .hub {
+            tickMirror(dt: dt)
+            return
+        }
         sim.update(dt: dt, events: &events, spawning: mode == .demo && ears.role == .hub, nextID: makeID)
         if mode == .replay && ears.role == .hub { updateReplay(dt: dt) }
         for i in events.indices where events[i].isLive { events[i].age += dt }
@@ -377,6 +439,85 @@ final class SoundEngine: ObservableObject {
         return [r * sin(bearing), r * cos(bearing)]
     }
 
+    // MARK: Mirror
+
+    /// Mirror mode: shows the other iPhone's sounds. Ids stay those of the source, so bubbles and rings keep animating
+    /// smoothly; positions are rebuilt from bearing and loudness like `livePosition`, or from the distance when the
+    /// source knows it (demo).
+    private func applyMirror(_ s: SceneSnapshot) {
+        guard mode == .mirror, ears.role == .hub else { return }
+        mirrorLastPacket = CACurrentMediaTime()
+        let incoming = Set(s.events.map(\.id))
+        events.removeAll { !incoming.contains($0.id) }
+        mirrorTargets = mirrorTargets.filter { incoming.contains($0.key) }
+
+        for w in s.events {
+            guard let kind = SoundKind(rawValue: w.kind) else { continue }
+            let target: SIMD2<Double>? = kind.isInCabin ? nil : w.bearing.map { b in
+                let r = w.distance ?? (60 - 45 * w.loudness), a = b * .pi / 180
+                return [r * sin(a), r * cos(a)]
+            }
+            let trend = Trend(wireName: w.trend)
+            let trendValue: Double = trend == .approaching ? -1 : trend == .movingAway ? 1 : 0
+            if let i = events.firstIndex(where: { $0.id == w.id }) {
+                var ev = events[i]
+                ev.prominence = w.prominence
+                ev.confidence = w.confidence
+                ev.directionSolid = w.directionSolid
+                ev.distance = w.distance
+                ev.trendValue = trendValue
+                ev.age = w.age
+                ev.life = w.life
+                // A sound that just got a direction jumps there; one that lost it shows as "around you".
+                if target == nil || ev.position == nil { ev.position = target }
+                events[i] = ev
+            } else {
+                var ev = SoundEvent(id: w.id, kind: kind, isLive: w.live, position: target, age: w.age, life: w.life,
+                                    distance: w.distance, prominence: w.prominence, trendValue: trendValue, confidence: w.confidence,
+                                    directionSolid: w.directionSolid, seed: Double(w.id % 100))
+                ev.lastHeard = w.age
+                events.append(ev)
+            }
+            mirrorTargets[w.id] = target
+        }
+        trimEvents()
+        mirrorTopID = s.alert?.id
+        let state = MirrorState.showing(source: s.source, mode: s.mode)
+        if mirrorState != state { mirrorState = state }
+        updateAlert()
+    }
+
+    /// Between snapshots: age the sounds, glide them to where the source has them, and give up after a silence.
+    private func tickMirror(dt: Double) {
+        if let last = mirrorLastPacket, CACurrentMediaTime() - last > Self.mirrorTimeout { clearMirror() }
+        let k = 1 - exp(-dt * 10)
+        for i in events.indices {
+            events[i].age += dt
+            guard let target = mirrorTargets[events[i].id], let p = events[i].position else { continue }
+            // Along the shorter way round, so a sound near "behind" doesn't swing through "ahead".
+            let a0 = atan2(p.x, p.y), a1 = atan2(target.x, target.y)
+            let a = a0 + atan2(sin(a1 - a0), cos(a1 - a0)) * k
+            let r0 = (p.x * p.x + p.y * p.y).squareRoot(), r1 = (target.x * target.x + target.y * target.y).squareRoot()
+            let r = r0 + (r1 - r0) * k
+            events[i].position = [r * sin(a), r * cos(a)]
+        }
+        events.removeAll { $0.age >= $0.life }
+        alertClock += dt
+        if alertClock >= 0.2 {
+            alertClock = 0
+            updateAlert()
+        }
+    }
+
+    private func clearMirror() {
+        events.removeAll()
+        mirrorTargets = [:]
+        mirrorTopID = nil
+        mirrorLastPacket = nil
+        if mirrorState != .waiting { mirrorState = .waiting }
+        updateAlert()
+    }
+
     // MARK: Alert
 
     /// Picks the sound to show in the big alert. Behind the car only an approaching siren or a horn (someone honking
@@ -389,6 +530,14 @@ final class SoundEngine: ObservableObject {
         if let i = list.firstIndex(where: { $0.id == lastTopID }), i > 0,
            list[0].kind.urgency == list[i].kind.urgency, list[0].prominence < list[i].prominence + 4 {
             list.insert(list.remove(at: i), at: 0)
+        }
+        // A mirror shows the alert the source shows, so both screens always agree.
+        if mode == .mirror {
+            if let id = mirrorTopID, let i = list.firstIndex(where: { $0.id == id }) {
+                list.insert(list.remove(at: i), at: 0)
+            } else if mirrorTopID == nil {
+                list = []
+            }
         }
 
         guard let top = list.first else {

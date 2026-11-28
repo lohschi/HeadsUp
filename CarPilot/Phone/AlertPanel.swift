@@ -4,6 +4,8 @@ import SwiftUI
 struct AlertPanel: View {
     let alert: SoundAlert?
     var compact = false
+    /// Shown when there is no alert. Mirror mode says it is still waiting instead of "All clear".
+    var emptyTitle = "All clear"
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Follows the system text size (Dynamic Type), up to the accessibility sizes.
@@ -69,7 +71,7 @@ struct AlertPanel: View {
     }
 
     private var title: some View {
-        Text(alert?.title ?? "All clear")
+        Text(alert?.title ?? emptyTitle)
             .font(.system(size: pt(compact ? 40 : 54, cap: 1.35), weight: .bold)).fontWidth(.condensed)
             .textCase(.uppercase)
             .lineLimit(2)

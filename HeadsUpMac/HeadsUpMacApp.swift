@@ -23,10 +23,17 @@ struct HeadsUpMacApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// For the menu's "Surround view" button (SwiftUI's delegate adaptor hides the delegate from NSApp.delegate).
+    private(set) static weak var shared: AppDelegate?
+
     let model = AppModel()
     private var overlay: OverlayController?
+    /// The iPhone's scene for the surround view (`--fake-scene`: synthetic, no iPhone needed).
+    lazy var sceneReceiver = SceneReceiver(fake: CommandLine.arguments.contains("--fake-scene"))
+    private lazy var surround = SurroundWindowController(receiver: sceneReceiver)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.shared = self
         NSApp.setActivationPolicy(.accessory)
         installEditMenu()
         model.start()
@@ -35,12 +42,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for i in 0..<4 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4 * Double(i)) { self.model.showTestAlert() } }
         }
         let args = CommandLine.arguments
+        // --surround: open the surround view at launch, full screen (the office Mac). --windowed keeps it a window.
+        let surroundAtLaunch = args.contains("--surround")
+        if surroundAtLaunch { showSurround(fullScreen: !args.contains("--windowed")) }
         if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
             let url = URL(fileURLWithPath: args[i + 1])
             // --snapshot-delay <seconds> (default 4.5): for sounds that take a while to be recognised.
             let delay = args.firstIndex(of: "--snapshot-delay").flatMap { $0 + 1 < args.count ? Double(args[$0 + 1]) : nil } ?? 4.5
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.overlay?.snapshot(to: url) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                // With --surround the snapshot shows the surround view, otherwise the overlay.
+                if surroundAtLaunch { self.surround.snapshot(to: url) } else { self.overlay?.snapshot(to: url) }
+            }
         }
+    }
+
+    func showSurround(fullScreen: Bool = false) {
+        surround.show(fullScreen: fullScreen)
     }
 
     /// A menu-bar-only app has no visible menu bar, so ⌘C / ⌘V / ⌘A in text fields need an (invisible) Edit menu.

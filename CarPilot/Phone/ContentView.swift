@@ -8,6 +8,14 @@ struct ContentView: View {
     @ScaledMetric(relativeTo: .body) private var typeScale: CGFloat = 1
 
     var body: some View {
+        if CarPlayPreview.isEnabled {
+            CarPlayPreviewView()  // -carplayPreview: the CarPlay screen on a plain simulator (Tools/demo/mac2.sh)
+        } else {
+            phone
+        }
+    }
+
+    private var phone: some View {
         GeometryReader { geo in
             let wide = geo.size.width > geo.size.height
             let layout = wide ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 14))
@@ -16,7 +24,8 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     // With very large text the alert needs the room more than the map does.
                     .frame(height: wide ? nil : geo.size.height * (typeScale > 1.5 ? 0.36 : 0.52))
-                AlertPanel(alert: engine.alert, compact: !wide)
+                AlertPanel(alert: engine.alert, compact: !wide,
+                           emptyTitle: engine.mode == .mirror && engine.mirrorState == .waiting ? "Waiting…" : "All clear")
                     .id(highContrast)  // re-resolve the palette when high contrast is switched
                     .frame(width: wide ? max(300, geo.size.width * 0.38) : nil)
                     .frame(maxHeight: .infinity)
@@ -39,6 +48,9 @@ private struct MapCard: View {
     var body: some View {
         ZStack(alignment: .top) {
             SoundMapRepresentable(engine: engine, topInset: 46 * min(typeScale, 1.6))
+            if engine.mode == .mirror && engine.mirrorState == .waiting {
+                MirrorWaitingNote().frame(maxHeight: .infinity)
+            }
             HStack(alignment: .top) {
                 HStack(spacing: 8) {
                     (Text("Heads") + Text("Up").foregroundColor(Color(Palette.accent)))
@@ -88,6 +100,12 @@ private struct StatusPill: View {
 
     private var status: (String, Color) {
         if engine.mode == .demo { return ("Demo drive", Color(Palette.warn)) }
+        if engine.mode == .mirror {
+            switch engine.mirrorState {
+            case .waiting: return ("Waiting for iPhone…", Color(Palette.warn))
+            case .showing(let source, _): return ("Mirror · \(source)", Color(Palette.accent))
+            }
+        }
         if engine.mode == .replay {
             let t = Int(engine.replayClock)
             return ("Recorded drive \(t / 60):\(String(format: "%02d", t % 60))\(engine.replayFastForward ? " ››" : "")", Color(Palette.accent))
@@ -114,7 +132,10 @@ private struct ControlsMenu: View {
             Picker("Source", selection: $engine.mode) {
                 ForEach(SoundEngine.Mode.allCases) { Text($0.title).tag($0) }
             }
-            Toggle("Guess direction with iPhone mics", isOn: $engine.estimateDirection)
+            if engine.mode != .mirror {
+                Toggle("Guess direction with iPhone mics", isOn: $engine.estimateDirection)
+                Toggle("Share with Macs nearby", isOn: $engine.shareScene)
+            }
             if engine.mode == .replay {
                 Toggle("Play recorded sound", isOn: $engine.replaySound)
             }
@@ -124,12 +145,7 @@ private struct ControlsMenu: View {
                 Toggle("High contrast", isOn: $highContrast)
                 Button { onboardingDone = false } label: { Label("Show intro again", systemImage: "questionmark.circle") }
             }
-            Section("Test a sound") {
-                ForEach(SoundKind.allCases) { kind in
-                    Button { engine.trigger(kind) } label: { Label(kind.label, systemImage: kind.symbol) }
-                }
-                Button { engine.replayScene() } label: { Label("Replay demo scene", systemImage: "play.circle") }
-            }
+            if engine.mode != .mirror { testSounds }
         } label: {
             Text("Menu")
                 .font(.system(size: 12 * min(typeScale, 1.8), weight: .semibold))
@@ -143,6 +159,32 @@ private struct ControlsMenu: View {
                 .frame(minWidth: 44, minHeight: 44)  // comfortable tap target
                 .contentShape(Rectangle())
         }
+    }
+
+    private var testSounds: some View {
+        Section("Test a sound") {
+            ForEach(SoundKind.allCases) { kind in
+                Button { engine.trigger(kind) } label: { Label(kind.label, systemImage: kind.symbol) }
+            }
+            Button { engine.replayScene() } label: { Label("Replay demo scene", systemImage: "play.circle") }
+        }
+    }
+}
+
+/// Mirror mode with nothing arriving: says so in the middle of the map.
+struct MirrorWaitingNote: View {
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "iphone.radiowaves.left.and.right").font(.title2)
+            Text("Waiting for iPhone…").font(.headline)
+            Text("Open HeadsUp on the iPhone at the setup, with Share with Macs nearby on.")
+                .font(.caption).multilineTextAlignment(.center).foregroundStyle(Color(Palette.muted))
+        }
+        .foregroundStyle(Color(Palette.fg))
+        .padding(14)
+        .frame(maxWidth: 300)
+        .background(Color(Palette.bubble).opacity(0.92), in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
     }
 }
 

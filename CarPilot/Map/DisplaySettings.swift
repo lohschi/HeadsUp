@@ -8,7 +8,7 @@ enum DisplaySettings {
     static let onboardingDoneKey = "onboarding.done"
     static let ringViewKey = "display.ringView"
 
-    /// Rings around the car instead of the map (on unless switched off).
+    /// Radar around the car on top of the map, instead of the edge cards (on unless switched off).
     static var ringView: Bool { UserDefaults.standard.object(forKey: ringViewKey) as? Bool ?? true }
 
     /// Bigger sound bubbles on the map.

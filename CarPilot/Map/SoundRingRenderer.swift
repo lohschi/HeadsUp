@@ -1,7 +1,8 @@
 import UIKit
 
-/// "Rings" view: no map. A top-down car outline in the middle, three rings around it, and each sound as a glowing
-/// arc plus a dot on the rings in the direction it comes from. The car's outline lights up on that side too.
+/// Radar around the car, drawn on top of the map: a top-down car outline where the car is, three rings around it,
+/// and each sound as a glowing arc plus a dot on the rings in the direction it comes from. The car's outline lights up
+/// on that side too. A light see-through disc behind the rings keeps them readable over streets and buildings.
 ///
 /// - Louder sounds are bigger: thicker and wider arc, bigger dot, and closer to the car (inner ring).
 /// - One sound is in colour with a label (with a direction first, then most urgent, then newest). Older ones turn gray and shrink, and after they stop they
@@ -20,7 +21,10 @@ final class SoundRingRenderer {
     private var traces: [Int: Trace] = [:]
     private static let fadeSeconds = 6.0
 
-    func draw(_ ctx: CGContext, in area: CGRect, engine: SoundEngine, traits: UITraitCollection, highContrast: Bool) {
+    /// - center: where the car is on screen; the radar is drawn around it.
+    /// - radius: the outer ring; it should leave room for labels inside `area`.
+    func draw(_ ctx: CGContext, in area: CGRect, center: CGPoint, radius: CGFloat, engine: SoundEngine,
+              traits: UITraitCollection, highContrast: Bool) {
         let t = engine.time
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
 
@@ -43,19 +47,22 @@ final class SoundRingRenderer {
                 return ka < kb
             }?.key
 
-        let c = CGPoint(x: area.midX, y: area.midY)
-        let R = min(area.width, area.height) / 2 * 0.92
-        let scale = clamp(R / 140, 0.6, 1.6)
+        let c = center
+        let R = radius
+        let scale = clamp(R / 140, 0.6, 1.4)
         func col(_ u: UIColor, _ a: CGFloat = 1) -> CGColor { u.resolvedColor(with: traits).withAlphaComponent(a).cgColor }
         func point(_ bearing: Double, _ r: CGFloat) -> CGPoint {
             let a = bearing * .pi / 180
             return CGPoint(x: c.x + r * CGFloat(sin(a)), y: c.y - r * CGFloat(cos(a)))
         }
 
-        // Rings.
+        // See-through disc behind the radar, so it reads over the map; then the rings.
         ctx.saveGState()
-        ctx.setStrokeColor(col(Palette.muted, highContrast ? 0.55 : 0.3))
-        ctx.setLineWidth(1.5)
+        let disc = CGRect(x: c.x - R * 1.02, y: c.y - R * 1.02, width: 2 * R * 1.02, height: 2 * R * 1.02)
+        ctx.setFillColor(col(Palette.bg, highContrast ? 0.62 : 0.42))
+        ctx.fillEllipse(in: disc)
+        ctx.setStrokeColor(col(Palette.fg, highContrast ? 0.6 : 0.35))
+        ctx.setLineWidth(1.8)
         for f in [0.45, 0.7, 0.95] as [CGFloat] {
             ctx.strokeEllipse(in: CGRect(x: c.x - R * f, y: c.y - R * f, width: 2 * R * f, height: 2 * R * f))
         }
@@ -123,7 +130,7 @@ final class SoundRingRenderer {
     /// A slick top-down car outline; the side facing the newest sound lights up in its colour.
     private func drawCar(_ ctx: CGContext, center c: CGPoint, R: CGFloat, scale: CGFloat, traits: UITraitCollection,
                          highlight: (bearing: Double, color: UIColor, loudness: Double)?, highContrast: Bool) {
-        let h = R * 0.62, w = h * 0.5
+        let h = R * 0.42, w = h * 0.5
         let body = CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h)
         let outline = UIBezierPath(roundedRect: body, cornerRadius: w * 0.42)
         let glass = UIBezierPath(roundedRect: CGRect(x: body.minX + w * 0.16, y: body.minY + h * 0.2, width: w * 0.68, height: h * 0.18),

@@ -121,7 +121,7 @@ private struct ControlsMenu: View {
             }
             EarsMenuItems()  // phones as ears
             Section("Display") {
-                Toggle("Rings view (no map)", isOn: $ringView)
+                Toggle("Radar around the car", isOn: $ringView)
                 Toggle("Larger bubbles", isOn: $largerBubbles)
                 Toggle("High contrast", isOn: $highContrast)
                 Button { onboardingDone = false } label: { Label("Show intro again", systemImage: "questionmark.circle") }

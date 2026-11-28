@@ -14,10 +14,10 @@ final class SoundMapView: UIView {
     var cameraDistance: CLLocationDistance = 520
     var cameraPitch: CGFloat = 55
     var lookAhead: Double = 55
-    /// Whether this screen may replace the map with the rings view. CarPlay turns this off: Apple only lets navigation
-    /// apps draw a map there, so CarPlay always shows the map with the edge cards.
+    /// Whether this screen may draw the radar around the car (on top of the map) instead of the edge cards.
     var allowsRings = true
     var showsRings: Bool { allowsRings && DisplaySettings.ringView }
+    private var lastRings: Bool?
     /// Extra room kept free of bubbles, for controls drawn on top of the map (the iPhone's top bar).
     var contentInsets: UIEdgeInsets = .zero {
         didSet { overlay.contentInsets = contentInsets }
@@ -78,16 +78,16 @@ final class SoundMapView: UIView {
     }
 
     fileprivate func step() {
-        // Rings view: no map, a plain background behind the rings.
+        // With the radar, the car sits in the middle of the screen so the rings fit around it.
         let rings = showsRings
-        if mapView.isHidden != rings { mapView.isHidden = rings }
+        if rings != lastRings { lastRings = rings; updateCamera(animated: true) }
         if engine.location.revision != cameraRevision { updateCamera(animated: cameraRevision >= 0) }
         overlay.setNeedsDisplay()
     }
 
     private func updateCamera(animated: Bool) {
         cameraRevision = engine.location.revision
-        let center = coordinate(forRelative: [0, lookAhead])
+        let center = coordinate(forRelative: [0, showsRings ? 0 : lookAhead])
         let camera = MKMapCamera(lookingAtCenter: center, fromDistance: cameraDistance, pitch: cameraPitch, heading: engine.location.heading)
         // Glide between nearby positions, but jump on big moves (replay fast-forward or looping, a first GPS fix far away),
         // so the camera doesn't fly across the city while the car is drawn somewhere else.

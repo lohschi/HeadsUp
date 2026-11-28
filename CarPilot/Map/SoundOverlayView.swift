@@ -21,7 +21,13 @@ final class SoundOverlayView: UIView {
         guard safe.width > 40, safe.height > 40 else { return }
         highContrast = DisplaySettings.highContrast(for: traitCollection)
         if host.showsRings {
-            rings.draw(ctx, in: safe, engine: engine, traits: traitCollection, highContrast: highContrast)
+            // Radar on top of the map, around the car. Leave room for labels (~34 pt) outside the outer ring.
+            let car = host.carPoint
+            let room = min(car.x - safe.minX, safe.maxX - car.x, car.y - safe.minY, safe.maxY - car.y)
+            let radius = clamp(room - 34, 60, 230)
+            let shown = engine.events.filter { $0.isVisible && $0.age >= 0 && $0.position != nil }
+            drawEdgeGlow(ctx, events: shown, t: engine.time)
+            rings.draw(ctx, in: safe, center: car, radius: radius, engine: engine, traits: traitCollection, highContrast: highContrast)
             return
         }
         // "Larger bubbles" scales every bubble; the clamp keeps them on a small CarPlay screen.

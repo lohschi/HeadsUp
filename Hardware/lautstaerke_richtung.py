@@ -7,6 +7,7 @@ Wertet eine vorhandene Aufnahme von record.py aus (raw.npz):
 
   python3 lautstaerke_richtung.py aufnahmen/<ordner>/raw.npz
   python3 lautstaerke_richtung.py aufnahmen/<ordner>/raw.npz --erwartet vorne,rechts,hinten,links
+  python3 lautstaerke_richtung.py aufnahmen/<ordner>/raw.npz --layout t   # Aufbau erzwingen
 
 Testablauf (Aufnahme mit: python3 record.py --minutes 1.5):
   10 s still, dann je 5 s Geraeusch (z.B. Sirenen-Video auf dem Handy, ca. 1-2 m entfernt)
@@ -25,7 +26,8 @@ import os
 
 import numpy as np
 
-from record import MIC_POS_CM, SECTORS, sector
+import record as rec
+from record import SECTORS, sector
 
 WINDOW_S = 0.2         # Mittelungsfenster
 STEP_S = 0.1           # Schrittweite
@@ -48,7 +50,8 @@ def levels(raw, fs):
 
 def direction(lv):
     """Lautstaerke-gewichteter Vektor aus den Sensor-Richtungen -> Winkel (0 = vorne, 90 = rechts)."""
-    unit = MIC_POS_CM / np.linalg.norm(MIC_POS_CM, axis=1, keepdims=True)
+    pos = rec.MIC_POS_CM
+    unit = pos / np.linalg.norm(pos, axis=1, keepdims=True)
     w = lv - lv.mean()          # nur die UNTERSCHIEDE zaehlen
     v = (w[:, None] * unit).sum(axis=0)
     ang = math.degrees(math.atan2(v[0], v[1])) % 360.0
@@ -81,10 +84,14 @@ def main():
     ap.add_argument("--erwartet", help="erwartete Richtungen der lauten Stuecke, z.B. vorne,rechts,hinten,links")
     ap.add_argument("--ohne-abgleich", action="store_true",
                     help="Sensoren NICHT auf gleiche Empfindlichkeit abgleichen")
+    ap.add_argument("--layout", choices=sorted(rec.LAYOUTS),
+                    help="Sensor-Aufbau (Standard: der in der Aufnahme gespeicherte, bei alten Aufnahmen t)")
     args = ap.parse_args()
 
     d = np.load(args.raw_npz, allow_pickle=False)
     raw, t_us = d["raw"], d["t_us"]
+    meta = json.loads(str(d["meta"])) if "meta" in d else {}
+    rec.set_layout(rec.layout_for(meta, args.layout))
     fs = (len(t_us) - 1) / (t_us[-1] / 1e6)
     t, rms = levels(raw, fs)
 
@@ -103,6 +110,7 @@ def main():
     norm = rms * gain
 
     print(f"{len(t) * STEP_S:.0f} s ausgewertet, {fs:.0f} Hz, Fenster {WINDOW_S * 1000:.0f} ms")
+    print(f"Aufbau '{rec.LAYOUT}': " + ", ".join(rec.label(c) for c in range(3)))
     print(f"Ruhepegel S1/S2/S3: {quiet[0]:.1f} / {quiet[1]:.1f} / {quiet[2]:.1f}")
     print(f"Abgleich-Faktoren S1/S2/S3: {gain[0]:.2f} / {gain[1]:.2f} / {gain[2]:.2f}"
           + ("  (aus)" if args.ohne_abgleich else ""))
@@ -117,7 +125,7 @@ def main():
         ang, contrast = direction(lv)
         sec = sector(ang)
         line = (f"  {t[a]:6.1f} - {t[b]:6.1f} s  {lv[0]:6.1f} {lv[1]:5.1f} {lv[2]:5.1f}   "
-                f"S{int(np.argmax(lv)) + 1}         {ang:5.0f} Grad {sec:<13} {contrast:5.2f}")
+                f"{rec.NAMES[int(np.argmax(lv))]:<9} {ang:5.0f} Grad {sec:<13} {contrast:5.2f}")
         if k < len(expected):
             ok = expected[k] == sec or expected[k] in sec.split()
             hits += ok
@@ -144,7 +152,7 @@ def main():
             w.writerow([round(t[i], 2), *[round(float(v), 2) for v in norm[i]],
                         "ja" if loud[i] else "nein", round(ang, 1), sector(ang), round(con, 3)])
     with open(os.path.join(outdir, "richtung.json"), "w", encoding="utf-8") as f:
-        json.dump({"abgleich": gain.round(3).tolist(), "ruhepegel": quiet.round(2).tolist(),
+        json.dump({"aufbau": rec.LAYOUT, "sensoren": rec.NAMES, "abgleich": gain.round(3).tolist(), "ruhepegel": quiet.round(2).tolist(),
                    "stuecke": results}, f, indent=2, ensure_ascii=False)
     print(f"Gespeichert: richtung.csv, richtung.json in {outdir}")
 

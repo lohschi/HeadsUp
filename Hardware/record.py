@@ -15,6 +15,7 @@ Benutzung:
   python3 record.py --minutes 1        # andere Dauer
   python3 record.py --port /dev/cu.usbmodem1101
   python3 record.py --analyze aufnahmen/2026-11-28_16-40-00/raw.npz   # nur neu auswerten
+  python3 record.py --layout t         # alter T-Aufbau (vorne/links/rechts) statt links/rechts/hinten
 
 Vorher: pip3 install pyserial numpy   und den Serial Monitor in der Arduino IDE schliessen.
 Mit Ctrl+C kann man frueher stoppen - es wird trotzdem alles gespeichert.
@@ -34,14 +35,50 @@ import wave
 
 import numpy as np
 
-# ---------------- Aufbau (wie schallrichtung.ino) ----------------
-# Mikrofon-Positionen in cm, x = rechts, y = vorne (Richtung S1)
-MIC_POS_CM = np.array([
-    [0.0, 28.3],    # S1 GPIO4: Ende kurzer Arm   (vorne)
-    [-28.3, 0.0],   # S2 GPIO5: lange Leiste links
-    [28.3, 0.0],    # S3 GPIO6: lange Leiste rechts
-])
+# ---------------- Aufbau ----------------
+# Mikrofon-Positionen in cm, x = rechts, y = vorne, Nullpunkt = ESP32 / Mitte des Aufbaus.
+# Reihenfolge = Kanal S1/S2/S3 = GPIO4/5/6.
+#   pod: neuer Aufbau fuer sensorpod.ino (links, rechts, hinten, je 25 cm von der Mitte)
+#   t:   alter T-Aufbau wie schallrichtung.ino (vorne, links, rechts) - fuer die Aufnahme vom 28.11.
+LAYOUTS = {
+    "pod": {
+        "pos": [[-25.0, 0.0],    # S1 GPIO4: links
+                [25.0, 0.0],     # S2 GPIO5: rechts
+                [0.0, -25.0]],   # S3 GPIO6: hinten
+        "names": ["links", "rechts", "hinten"],
+    },
+    "t": {
+        "pos": [[0.0, 28.3],     # S1 GPIO4: Ende kurzer Arm   (vorne)
+                [-28.3, 0.0],    # S2 GPIO5: lange Leiste links
+                [28.3, 0.0]],    # S3 GPIO6: lange Leiste rechts
+        "names": ["vorne", "links", "rechts"],
+    },
+}
+DEFAULT_LAYOUT = "pod"
+LAYOUT = DEFAULT_LAYOUT
+MIC_POS_CM = np.array(LAYOUTS[LAYOUT]["pos"])
+NAMES = list(LAYOUTS[LAYOUT]["names"])
 SPEED_OF_SOUND = 343.0   # m/s
+
+
+def set_layout(name):
+    """Aufbau umschalten (aendert MIC_POS_CM und NAMES fuer alle Module, die record.X lesen)."""
+    global LAYOUT, MIC_POS_CM, NAMES
+    if name not in LAYOUTS:
+        raise SystemExit(f"Unbekannter Aufbau '{name}'. Moeglich: {', '.join(LAYOUTS)}")
+    LAYOUT = name
+    MIC_POS_CM = np.array(LAYOUTS[name]["pos"])
+    NAMES = list(LAYOUTS[name]["names"])
+
+
+def layout_for(meta, requested=None):
+    """Welcher Aufbau gilt fuer eine Aufnahme: --layout, sonst der in der Aufnahme gespeicherte.
+    Aufnahmen ohne Eintrag stammen aus der Zeit vor dem neuen Aufbau, also 't'."""
+    return requested or meta.get("layout") or "t"
+
+
+def label(ch):
+    return f"S{ch + 1} ({NAMES[ch]})"
 
 # ---------------- Auswertung ----------------
 THRESHOLD_MIN = 40       # Mindest-Schwelle (ADC-Einheiten)
@@ -204,6 +241,7 @@ def record(port, seconds, outdir):
         "gaps_filled": gaps,
         "resyncs": parser.resyncs,
         "esp_buffer_waits": int(blocks[-1][3]),
+        "layout": LAYOUT,
     }
     os.makedirs(outdir, exist_ok=True)
     np.savez_compressed(os.path.join(outdir, "raw.npz"), raw=raw, t_us=t_us,
@@ -393,6 +431,8 @@ def analyze(raw, t_us, meta, outdir):
             "baseline": [round(float(v), 1) for v in base],
             "noise_rms": [round(float(v), 2) for v in noise],
             "threshold": [round(float(v), 1) for v in thr],
+            "layout": LAYOUT,
+            "sensor_names": NAMES,
             "mic_pos_cm": MIC_POS_CM.tolist(),
             "settings": {
                 "THRESHOLD_MIN": THRESHOLD_MIN, "NOISE_FACTOR": NOISE_FACTOR,
@@ -409,6 +449,7 @@ def analyze(raw, t_us, meta, outdir):
 
     # --- Ausgabe ---
     print(f"Dauer: {duration:.1f} s bei {fs:.0f} Hz pro Sensor")
+    print(f"Aufbau '{LAYOUT}': " + ", ".join(label(c) for c in range(3)))
     print(f"Rauschen S1/S2/S3: {noise[0]:.1f} / {noise[1]:.1f} / {noise[2]:.1f}   "
           f"Schwellen: {thr[0]:.0f} / {thr[1]:.0f} / {thr[2]:.0f}")
     print(f"Ereignisse: {len(events)} erkannt, {len(valid)} mit gueltiger Richtung")
@@ -436,16 +477,22 @@ def main():
     ap.add_argument("--minutes", type=float, default=5.0, help="Aufnahmedauer in Minuten (Standard 5)")
     ap.add_argument("--out", default="aufnahmen", help="Ordner fuer Aufnahmen")
     ap.add_argument("--analyze", metavar="RAW_NPZ", help="vorhandene raw.npz nur neu auswerten")
+    ap.add_argument("--layout", choices=sorted(LAYOUTS),
+                    help="Sensor-Aufbau (Standard: pod beim Aufnehmen; beim Auswerten der in der Aufnahme "
+                         "gespeicherte, bei alten Aufnahmen t)")
     args = ap.parse_args()
 
     if args.analyze:
         d = np.load(args.analyze, allow_pickle=False)
         meta = json.loads(str(d["meta"]))
+        set_layout(layout_for(meta, args.layout))
+        meta["layout"] = LAYOUT
         outdir = os.path.dirname(os.path.abspath(args.analyze))
         analyze(d["raw"], d["t_us"], meta, outdir)
         print(f"\nNeu ausgewertet: {outdir}")
         return
 
+    set_layout(args.layout or DEFAULT_LAYOUT)
     port = args.port or find_port()
     if not port:
         sys.exit("Kein ESP32 gefunden. Ist er per USB verbunden? (oder --port angeben)")

@@ -46,7 +46,9 @@ final class SoundOverlayView: UIView {
 
         // Cards from the screen edge facing each sound. Most urgent and loudest first, so they get the best spot.
         let edgeArea = bounds.inset(by: safeAreaInsets).inset(by: contentInsets)
-        let origin = CGPoint(x: clamp(car.x, edgeArea.minX + 1, edgeArea.maxX - 1), y: clamp(car.y, edgeArea.minY + 1, edgeArea.maxY - 1))
+        // Directions are laid out around the middle of the screen, scaled to its width and height, so "right" lands in
+        // the middle of the right edge and "ahead right" in the top-right corner, whatever the screen's shape.
+        let origin = CGPoint(x: edgeArea.midX, y: edgeArea.midY)
         var placed: [CGRect] = []
         let directional = (ahead + behind).sorted {
             $0.kind.urgency != $1.kind.urgency ? $0.kind.urgency > $1.kind.urgency : $0.prominence > $1.prominence
@@ -70,10 +72,11 @@ final class SoundOverlayView: UIView {
 
     private enum Edge { case top, bottom, left, right }
 
-    /// Where a line from the car in the sound's direction leaves the screen.
+    /// Where a line from the middle of the screen in the sound's direction leaves it. The line is scaled to the
+    /// screen's shape, so 45° always ends in a corner and 90° in the middle of the side.
     private func edgeHit(bearing: Double, origin: CGPoint, area: CGRect) -> (Edge, CGPoint) {
         let a = bearing * .pi / 180
-        let dx = CGFloat(sin(a)), dy = CGFloat(-cos(a))
+        let dx = CGFloat(sin(a)) * area.width / 2, dy = CGFloat(-cos(a)) * area.height / 2
         var best: (t: CGFloat, edge: Edge) = (.infinity, .top)
         if dx < -1e-6 { let t = (area.minX - origin.x) / dx; if t < best.t { best = (t, .left) } }
         if dx > 1e-6 { let t = (area.maxX - origin.x) / dx; if t < best.t { best = (t, .right) } }
@@ -116,19 +119,25 @@ final class SoundOverlayView: UIView {
         }
         rect.origin.x = clamp(rect.minX, area.minX, area.maxX - rect.width)
         rect.origin.y = clamp(rect.minY, area.minY, area.maxY - rect.height)
-        // Don't cover another card: move along the edge.
-        for _ in 0..<6 {
-            guard let other = placed.first(where: { $0.insetBy(dx: -4, dy: -4).intersects(rect) }) else { break }
-            switch edge {
-            case .left, .right:
-                rect.origin.y = other.maxY + 6
-                if rect.maxY > area.maxY { rect.origin.y = other.minY - 6 - rect.height }
-            case .top, .bottom:
-                rect.origin.x = other.maxX + 6
-                if rect.maxX > area.maxX { rect.origin.x = other.minX - 6 - rect.width }
+        // Don't cover another card: slide along the edge to the nearest free spot.
+        if placed.contains(where: { $0.insetBy(dx: -4, dy: -4).intersects(rect) }) {
+            let alongX = edge == .top || edge == .bottom
+            var candidates: [CGRect] = []
+            for other in placed {
+                var after = rect, before = rect
+                if alongX {
+                    after.origin.x = other.maxX + 6; before.origin.x = other.minX - 6 - rect.width
+                } else {
+                    after.origin.y = other.maxY + 6; before.origin.y = other.minY - 6 - rect.height
+                }
+                candidates += [after, before]
             }
-            rect.origin.x = clamp(rect.minX, area.minX, area.maxX - rect.width)
-            rect.origin.y = clamp(rect.minY, area.minY, area.maxY - rect.height)
+            let free = candidates.filter { c in
+                area.contains(c) && !placed.contains(where: { $0.insetBy(dx: -4, dy: -4).intersects(c) })
+            }
+            if let best = free.min(by: { hypot($0.midX - rect.midX, $0.midY - rect.midY) < hypot($1.midX - rect.midX, $1.midY - rect.midY) }) {
+                rect = best
+            }
         }
         placed.append(rect)
 

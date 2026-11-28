@@ -42,7 +42,7 @@ microphone (built-in, USB array, or file)
 1. Build and run the **HeadsUpMac** scheme (My Mac). It is signed to run locally, so no team is needed.
 2. Allow the microphone when macOS asks. If you rebuild, macOS may ask again.
 3. Copy your Gemini API key, click the ear in the menu bar and press **Paste key from clipboard and save**. The line below should say "Key works". (The field below the button also accepts ⌘V.)
-   - With "Sign to Run Locally", every rebuild changes the app's signature. macOS may then ask once whether HeadsUp may read its Keychain item: choose **Always Allow**.
+   - With "Sign to Run Locally", every rebuild changes the app's signature, and macOS asks again whether HeadsUp may read its Keychain item. Choose **Always Allow**. To stop the prompts, select the HeadsUpMac target in Xcode, go to Signing & Capabilities, and set **Team** to your Apple ID (a free personal team is enough).
 4. Use **Test alert** in the menu to see the pop-ups. Each press shows another sample: doorbell on the left, smoke alarm behind, someone calling ahead right, dog behind right, phone without a direction.
 
 The pop-ups can't be clicked; clicks go through to the app below. A circle stays 5 s for minor sounds, 8 s for important ones and 15 s for urgent ones, counted from the last time the sound was heard. If the sound moves, the circle glides along the edge with it. At most four show at once; a circle that would cover another one moves a little towards the middle. Nothing blinks. Circles fade in and out, and with Reduce Motion they only fade and jump instead of gliding. The colour is red for urgent and amber for important. A tiny green dot in the top-right corner shows that HeadsUp is listening (it can be turned off).
@@ -53,6 +53,7 @@ The pop-ups can't be clicked; clicks go through to the app below. A circle stays
 - **What is sent:** the last 3.5 s as 16 kHz mono WAV (about 110 KB, about 110 audio tokens), a prompt, and whether the Mac is playing audio itself (`kAudioDevicePropertyDeviceIsRunningSomewhere`). Gemini uses that last one to ignore sirens or doorbells in videos.
 - **What comes back:** a JSON object: `relevant`, `category`, `label` (2–4 words), `urgency`, `distance` (near / in the room / another room / outside), `confidence`, `reason`.
 - **Limits:**
+  - **One request per moment.** A sound often matches several labels at once (a knock is also "door"; a baby crying first sounds like "a loud sound"). Labels heard while a request is still waiting to be sent join it, and Gemini's single answer covers them all. Labels heard after the clip has gone wait for the answer and ask again only if it didn't cover them.
   - At most one request every 2.5 s, and at most 120 an hour (adjustable).
   - The same kind of sound reuses the last answer for 30 s.
   - After a rate-limit answer (HTTP 429), HeadsUp uses on-device detection only for a minute.
@@ -121,7 +122,7 @@ Launch options, for example in the scheme's Arguments or from Terminal:
   - The key check passed.
   - Dog: relevant, "Dog barking", outside.
   - Siren: relevant, "Civil defense siren", urgent. It was shown immediately on-device on the left, then confirmed by Gemini.
-  - Knocking: "Someone knocking". The "door" label from the same moment was rejected.
+  - Knocking: "Someone knocking". With one request per moment, knock and door now share one request: "Door knocking".
   - Baby: "Baby crying".
   - Alarm clock: "Smoke alarm" and "Phone ringing".
   - Typing: never sent.
@@ -141,5 +142,4 @@ Launch options, for example in the scheme's Arguments or from Terminal:
 - Gemini adds about 1–2 s for non-urgent sounds and needs internet. Every request costs a little and counts against your quota.
 - Sounds from the Mac's speakers can still slip through when HeadsUp can't tell they are media.
 - The overlay shows on the screen with the menu bar only.
-- When one sound matches two labels at once (knock and door, for example), Gemini is asked twice. The answers agree, but it costs an extra request.
 - Any iPhone in range that is set to Ear can join; there is no pairing code yet.

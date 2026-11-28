@@ -101,7 +101,13 @@ final class AppModel: ObservableObject {
     // Detection bookkeeping
     private struct Run { var start: Date; var last: Date; var best: Double; var label: String }
     private var runs: [SoundCategory: Run] = [:]
-    private var pending: Set<SoundCategory> = []
+    /// The one Gemini request on its way: every category heard while it is pending, with its on-device confidence,
+    /// and the classifier labels for the prompt. They belong to the same moment (a knock is also "door"; a baby
+    /// crying first shows up as "a loud sound"), so one clip and one answer cover them all.
+    private var inFlight: [SoundCategory: Double]?
+    private var inFlightHints: [String] = []
+    /// The clip has been taken and sent. Sounds heard after that are not in it, so they can't share its answer.
+    private var inFlightSent = false
     private var verdictCache: [SoundCategory: (verdict: GeminiVerdict?, time: Date)] = [:]
     private var lastLoudUnknown = Date.distantPast
     private var lastRequest = Date.distantPast
@@ -272,7 +278,7 @@ final class AppModel: ObservableObject {
         if found.isEmpty, prominence >= 25 - sensitivity * 10, !Self.boringLabels.contains(top),
            now.timeIntervalSince(lastLoudUnknown) > 10, alerts.allSatisfy({ now.timeIntervalSince($0.lastHeard) > 3 }) {
             lastLoudUnknown = now
-            if geminiReady {
+            if geminiReady && inFlight == nil {
                 askGemini(about: .other, hint: "a loud sound (\(Int(prominence)) dB above the background), classifier guess: \(top)", localConfidence: 0)
             }
         }
@@ -303,7 +309,19 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        guard !pending.contains(category) else { return }
+        // A request for this moment is waiting to be sent: join it, the clip will contain this sound too.
+        // If the clip has already gone, wait for its answer; the sound is reported again half a second later.
+        if inFlight != nil {
+            if !inFlightSent && inFlight?[category] == nil {
+                inFlight?[category] = confidence
+                inFlightHints.append("\(label) (\(Int(confidence * 100)) % sure)")
+                Self.log("joins the pending Gemini request: \(label) (\(Int(confidence * 100)) %)")
+            }
+            if category.defaultUrgency == .urgent && confidence >= 0.8 && !alerts.contains(where: { $0.category == category }) {
+                show(category: category, title: category.title, urgency: .urgent, decidedBy: "On device", reason: "\(label) \(Int(confidence * 100)) %")
+            }
+            return
+        }
 
         if geminiReady {
             // Possible emergencies show right away; Gemini can still take them back a second later.
@@ -337,14 +355,18 @@ final class AppModel: ObservableObject {
 
     private func askGemini(about category: SoundCategory, hint: String, localConfidence: Double) {
         guard let key = apiKey else { return }
-        Self.log("asking Gemini (\(model)) about \(hint)")
-        pending.insert(category)
+        inFlight = [category: localConfidence]
+        inFlightHints = [hint]
+        inFlightSent = false
         // Wait a moment so the clip contains the sound, not just its start; and space requests out.
         let wait = max(1.0, 2.5 - Date().timeIntervalSince(lastRequest))
         lastRequest = Date().addingTimeInterval(wait)
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             guard let self else { return }
             let clip = self.listener.recentAudio(seconds: 3.5)
+            self.inFlightSent = true
+            let hint = self.inFlightHints.joined(separator: "; ")
+            Self.log("asking Gemini (\(self.model)) about \(hint)")
             let playing = AudioDevices.isOutputPlaying()
             let model = self.model
             self.callTimes.append(Date())
@@ -363,21 +385,25 @@ final class AppModel: ObservableObject {
     }
 
     private func geminiAnswered(_ category: SoundCategory, result: Result<GeminiVerdict, Error>, localConfidence: Double) {
-        pending.remove(category)
+        let covered = inFlight ?? [category: localConfidence]
+        inFlight = nil
+        inFlightHints = []
+        inFlightSent = false
         switch result {
         case .success(let verdict):
             Self.log("Gemini: relevant \(verdict.relevant), \(verdict.category), \"\(verdict.label)\", \(verdict.urgency), \(verdict.distance), \(String(format: "%.2f", verdict.confidence)): \(verdict.reason)")
             keyStatus = .ok
             let shown = SoundCategory(rawValue: verdict.category) ?? category
             if verdict.relevant {
-                verdictCache[category] = (verdict, Date())
-                if shown != category { alerts.removeAll { $0.category == category && $0.decidedBy == "On device" } }
+                // Every label from this moment now points at Gemini's answer, so none of them asks again.
+                for c in covered.keys { verdictCache[c] = (verdict, Date()) }
+                alerts.removeAll { covered[$0.category] != nil && $0.category != shown && $0.decidedBy == "On device" }
                 show(from: verdict, fallback: category, decidedBy: "Gemini")
                 lastGeminiNote = "\(verdict.label): \(verdict.reason)"
             } else {
-                verdictCache[category] = (nil, Date())
+                for c in covered.keys { verdictCache[c] = (nil, Date()) }
                 // Gemini disagrees with an early on-device alert: take it back.
-                alerts.removeAll { $0.category == category && $0.decidedBy == "On device" }
+                alerts.removeAll { covered[$0.category] != nil && $0.decidedBy == "On device" }
                 noteIgnored(verdict.label, reason: "Gemini: \(verdict.reason)")
                 lastGeminiNote = "Ignored \(verdict.label): \(verdict.reason)"
             }
@@ -393,9 +419,8 @@ final class AppModel: ObservableObject {
                 lastGeminiNote = "Gemini failed: \(error.localizedDescription)"
             }
             // Fall back to the on-device result so nothing important is lost.
-            if category != .other, localConfidence >= category.minConfidence, !alerts.contains(where: { $0.category == category }) {
-                show(category: category, title: category.title, urgency: category.defaultUrgency, decidedBy: "On device",
-                     reason: "Gemini unavailable")
+            for (c, confidence) in covered where c != .other && confidence >= c.minConfidence && !alerts.contains(where: { $0.category == c }) {
+                show(category: c, title: c.title, urgency: c.defaultUrgency, decidedBy: "On device", reason: "Gemini unavailable")
             }
         }
     }

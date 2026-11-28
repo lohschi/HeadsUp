@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta charset="utf-8">
+<title>CarPilot Mic</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* One phone = one ear of the car. It measures how loud it is and what it hears, and sends only those numbers to the CarPilot screen. */
+:root {
+  --bg: #070a0d; --panel: #0f151a; --panel-2: #151d24; --line: #222e37; --fg: #eef3f6; --muted: #8193a0;
+  --accent: #3fd8c6; --crit: #ff5252; --warn: #ffb224; --ok: #4fd18b;
+  --f-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --f-body: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) { --bg: #e7ecef; --panel: #f8fafb; --panel-2: #edf1f4; --line: #cbd5dc; --fg: #0e151a; --muted: #52626c; --accent: #0b8f83; --crit: #d42a2a; --warn: #b86e00; --ok: #1d8f4e; color-scheme: light; }
+}
+:root[data-theme="light"] { --bg: #e7ecef; --panel: #f8fafb; --panel-2: #edf1f4; --line: #cbd5dc; --fg: #0e151a; --muted: #52626c; --accent: #0b8f83; --crit: #d42a2a; --warn: #b86e00; --ok: #1d8f4e; color-scheme: light; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; min-height: 100%; }
+body { background: var(--bg); color: var(--fg); font: 500 16px/1.35 var(--f-body); }
+main { max-width: 480px; margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) 16px 28px; display: flex; flex-direction: column; gap: 16px; }
+h1 { margin: 0; font: 700 26px var(--f-display); letter-spacing: .06em; text-transform: uppercase; }
+h1 span { color: var(--accent); }
+h1 small { font: 600 12px var(--f-body); letter-spacing: .1em; color: var(--muted); margin-left: 6px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+label { font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+input { font: 600 26px var(--f-mono); letter-spacing: .2em; text-transform: uppercase; width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); color: var(--fg); }
+.roles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.roles button:last-child { grid-column: 1 / -1; }
+button { font: 600 17px var(--f-body); padding: 14px; border-radius: 14px; border: 2px solid var(--line); background: var(--panel-2); color: var(--fg); cursor: pointer; }
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+button.go { background: var(--accent); border-color: var(--accent); color: #062420; font-size: 20px; padding: 18px; }
+button.go:disabled { opacity: .45; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.note { margin: 0; font-size: 14px; color: var(--muted); }
+.role-big { font: 700 44px/1 var(--f-display); text-transform: uppercase; letter-spacing: .02em; }
+.status { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--warn); flex: none; }
+.status[data-s="ok"] .dot { background: var(--ok); }
+.status[data-s="bad"] .dot { background: var(--crit); }
+.meter { position: relative; height: 26px; border-radius: 13px; background: var(--panel-2); overflow: hidden; }
+.meter i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--accent); border-radius: 13px; transition: width .1s linear; }
+.meter b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--fg); opacity: .5; left: 20%; }
+.nums { display: flex; justify-content: space-between; font: 500 13px var(--f-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.hears { font: 700 28px var(--f-display); text-transform: uppercase; min-height: 1.1em; }
+.hears span { font: 500 14px var(--f-mono); color: var(--muted); margin-left: 6px; text-transform: none; }
+.rec { display: flex; align-items: center; gap: 8px; font: 500 14px var(--f-mono); color: var(--muted); }
+.rec i { width: 10px; height: 10px; border-radius: 50%; background: var(--crit); }
+.warn { color: var(--warn); font-weight: 600; margin: 0; }
+</style>
+
+<main>
+  <h1>Car<span>Pilot</span><small>Mic</small></h1>
+
+  <section id="setup" class="card">
+    <label for="room">Code shown on the CarPilot screen</label>
+    <input id="room" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD">
+    <label>Where is this phone?</label>
+    <div class="roles" id="roles">
+      <button type="button" data-role="left" aria-pressed="false">Front left</button>
+      <button type="button" data-role="right" aria-pressed="false">Front right</button>
+      <button type="button" data-role="rear" aria-pressed="false">Rear</button>
+    </div>
+    <button type="button" class="go" id="start" disabled>Start listening</button>
+    <p class="note">Your phone asks for the microphone. The sound is recorded on this phone only. CarPilot receives just the loudness and the name of what it hears.</p>
+  </section>
+
+  <section id="run" class="card" hidden>
+    <div class="role-big" id="roleName"></div>
+    <div class="status" id="status" data-s="wait"><span class="dot"></span><span id="statusText">Connecting…</span></div>
+    <div>
+      <div class="meter" aria-hidden="true"><i id="bar"></i><b id="baseMark"></b></div>
+      <div class="nums"><span id="lvl">– dB</span><span id="base">quiet level –</span></div>
+    </div>
+    <div class="hears" id="hears" aria-live="polite">Loading sound model…</div>
+    <div class="rec" id="rec"><i></i><span id="recTime">Recording 0:00</span></div>
+    <p class="warn" id="warn" hidden></p>
+    <button type="button" id="save">Stop and save recording</button>
+    <p class="note">Keep this page open and the screen on. Hold the microphone, at the bottom edge of the phone, towards the outside. Stay quiet for the first 10 seconds so the phone learns the quiet level.</p>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<script type="module">
+import { AudioClassifier, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-audio@0.10.21/audio_bundle.mjs";
+
+const $ = id => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+const ROLE_NAMES = { left: "Front left", right: "Front right", rear: "Rear" };
+const TEST = q.get("test");                       // siren | horn | bell: a generated sound instead of the microphone, for trying it at a desk
+const TEST_GAIN = parseFloat(q.get("gain") || "1");
+let role = ROLE_NAMES[q.get("role")] ? q.get("role") : null;
+
+/* ---------- Setup ---------- */
+$("room").value = (q.get("room") || "").toUpperCase();
+const ready = () => { $("start").disabled = !(role && /^[A-Z0-9]{4}$/.test($("room").value.trim().toUpperCase())); };
+const paintRoles = () => { for (const b of $("roles").children) b.setAttribute("aria-pressed", String(b.dataset.role === role)); };
+$("roles").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; role = b.dataset.role; paintRoles(); ready(); });
+$("room").addEventListener("input", ready);
+paintRoles(); ready();
+$("start").addEventListener("click", start);
+
+/* ---------- Audio ---------- */
+let ctx, stream, analyser, recorder, chunks = [], recStart = 0, classifier = null;
+const LV = { db: 0, base: 0, hist: [] };
+
+async function start() {
+  $("start").disabled = true;
+  const room = $("room").value.trim().toUpperCase();
+  try {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    await ctx.resume();
+    let src;
+    if (TEST) { src = testSource(TEST); }
+    else {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: {
+        echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+      src = ctx.createMediaStreamSource(stream);
+    }
+    analyser = ctx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0;
+    src.connect(analyser);
+    // Keep the last second of samples for the sound model.
+    const tap = ctx.createScriptProcessor(4096, 1, 1), mute = ctx.createGain(); mute.gain.value = 0;
+    src.connect(tap); tap.connect(mute); mute.connect(ctx.destination);
+    tap.onaudioprocess = e => pushSamples(e.inputBuffer.getChannelData(0));
+    ring = new Float32Array(Math.round(ctx.sampleRate));
+    if (stream) startRecording(stream);
+  } catch (err) {
+    $("start").disabled = false;
+    alert("The microphone could not start: " + (err && err.message || err) + "\nAllow microphone access for this page and try again.");
+    return;
+  }
+  history.replaceState(null, "", `?room=${room}&role=${role}` + (TEST ? `&test=${TEST}&gain=${TEST_GAIN}` : ""));
+  $("setup").hidden = true; $("run").hidden = false;
+  $("roleName").textContent = ROLE_NAMES[role];
+  keepAwake();
+  setInterval(measure, 100);
+  connect(room);
+  loadModel();
+}
+
+// Loudness in the band where sirens, horns, bells and voices live (300 Hz to 5 kHz), which leaves out most wind and engine rumble.
+let fbuf;
+function measure() {
+  if (!fbuf) fbuf = new Float32Array(analyser.frequencyBinCount);
+  analyser.getFloatFrequencyData(fbuf);
+  const hz = ctx.sampleRate / analyser.fftSize, lo = Math.floor(300 / hz), hi = Math.ceil(5000 / hz);
+  let p = 0;
+  for (let i = lo; i <= hi; i++) p += Math.pow(10, fbuf[i] / 10);
+  const db = 10 * Math.log10(p + 1e-12) + 100;        // relative scale; only differences matter
+  LV.db = isFinite(db) ? db : 0;
+  // quiet level = the 10th percentile of the last 60 seconds, so it follows road and wind noise
+  LV.hist.push(LV.db); if (LV.hist.length > 600) LV.hist.shift();
+  const s = LV.hist.slice().sort((a, b) => a - b);
+  LV.base = s[Math.floor(s.length * 0.1)];
+  send({ k: "lvl", db: +LV.db.toFixed(1), base: +LV.base.toFixed(1) });
+  const ex = Math.max(0, LV.db - LV.base);
+  $("bar").style.width = Math.min(100, 20 + ex * 2.5) + "%";
+  $("lvl").textContent = `${ex >= 0.5 ? "+" + ex.toFixed(0) : "0"} dB above quiet`;
+  $("base").textContent = LV.hist.length < 100 ? "learning quiet level…" : `quiet level ${LV.base.toFixed(0)}`;
+  if (recorder) { const s2 = Math.floor((Date.now() - recStart) / 1000); $("recTime").textContent = `Recording ${Math.floor(s2 / 60)}:${String(s2 % 60).padStart(2, "0")}`; }
+}
+
+/* ---------- Sound model (YAMNet, 521 everyday sounds, runs on the phone) ---------- */
+let ring = null, ringPos = 0, sinceCls = 0;
+function pushSamples(x) {
+  if (!ring) return;
+  for (let i = 0; i < x.length; i++) { ring[ringPos] = x[i]; ringPos = (ringPos + 1) % ring.length; }
+  sinceCls += x.length;
+  if (classifier && sinceCls >= ctx.sampleRate * 0.5) { sinceCls = 0; classify(); }
+}
+function classify() {
+  const buf = new Float32Array(ring.length);
+  buf.set(ring.subarray(ringPos)); buf.set(ring.subarray(0, ringPos), ring.length - ringPos);
+  let res;
+  try { res = classifier.classify(buf, ctx.sampleRate); } catch (e) { return; }
+  const best = {};
+  for (const r of res) for (const c of r.classifications[0].categories) best[c.categoryName] = Math.max(best[c.categoryName] || 0, c.score);
+  const top = Object.entries(best).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  send({ k: "cls", c: top.map(([n, s]) => [n, +s.toFixed(3)]) });
+  const shown = top.find(([n]) => !/^silence$/i.test(n));
+  $("hears").innerHTML = shown ? `${esc(shown[0])}<span>${Math.round(shown[1] * 100)}%</span>` : "Quiet";
+}
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+async function loadModel() {
+  try {
+    const fs = await FilesetResolver.forAudioTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-audio@0.10.21/wasm");
+    classifier = await AudioClassifier.createFromOptions(fs, {
+      baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite" },
+      maxResults: 6, scoreThreshold: 0.05 });
+    $("hears").textContent = "Listening…";
+  } catch (e) {
+    $("hears").textContent = "Sound model failed to load. Loudness still works.";
+  }
+}
+
+/* ---------- Generated test sounds ---------- */
+function testSource(kind) {
+  const out = ctx.createGain(); out.gain.value = 0;
+  const o = ctx.createOscillator(), o2 = ctx.createOscillator(), g2 = ctx.createGain();
+  o.type = kind === "bell" ? "sine" : "sawtooth"; o2.type = "sine"; g2.gain.value = 0.3;
+  o.connect(out); o2.connect(g2); g2.connect(out);
+  const t0 = ctx.currentTime + 0.2, on = 6, off = 6, A = 0.25 * TEST_GAIN;
+  for (let c = 0; c < 60; c++) {            // 6 s of sound, 6 s of quiet, for 12 minutes
+    const a = t0 + c * (on + off);
+    out.gain.setValueAtTime(0, a); out.gain.linearRampToValueAtTime(A, a + 0.3);
+    out.gain.setValueAtTime(A, a + on - 0.3); out.gain.linearRampToValueAtTime(0, a + on);
+    if (kind === "siren") for (let k = 0; k < on; k += 2) { o.frequency.setValueAtTime(650, a + k); o.frequency.linearRampToValueAtTime(1400, a + k + 1); o.frequency.linearRampToValueAtTime(650, a + k + 2); }
+    else if (kind === "horn") { o.frequency.setValueAtTime(420, a); o2.frequency.setValueAtTime(525, a); }
+    else for (let k = 0; k < on; k += 0.5) { o.frequency.setValueAtTime(3200, a + k); out.gain.setValueAtTime(A, a + k); out.gain.exponentialRampToValueAtTime(A * 0.05, a + k + 0.45); }
+  }
+  if (kind === "siren") o2.frequency.value = 2800;
+  o.start(); o2.start();
+  return out;
+}
+
+/* ---------- Recording kept on the phone as a backup ---------- */
+function startRecording(s) {
+  if (!window.MediaRecorder) { $("rec").hidden = true; $("save").hidden = true; return; }
+  const type = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find(t => MediaRecorder.isTypeSupported(t)) || "";
+  recorder = new MediaRecorder(s, type ? { mimeType: type } : undefined);
+  recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  recorder.start(1000); recStart = Date.now();
+  recName = `carpilot-${role}-${new Date(recStart).toISOString().replace(/[:.]/g, "-")}`;
+}
+let recName = "";
+$("save").addEventListener("click", () => {
+  if (!recorder) return;
+  recorder.onstop = () => {
+    const type = recorder.mimeType || "audio/webm";
+    const blob = new Blob(chunks, { type }), a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = recName + (type.includes("mp4") ? ".m4a" : ".webm");
+    document.body.appendChild(a); a.click(); a.remove();
+    $("recTime").textContent = "Recording saved"; recorder = null;
+  };
+  recorder.stop();
+  $("save").disabled = true;
+});
+if (TEST) { $("rec").hidden = true; $("save").hidden = true; }
+
+/* ---------- Screen stays on ---------- */
+let lock = null;
+async function keepAwake() { try { lock = await navigator.wakeLock?.request("screen"); } catch (e) {} }
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    keepAwake();
+    if (ctx && ctx.state !== "running") ctx.resume();
+    if (stream && !stream.getAudioTracks().some(t => t.readyState === "live")) {
+      $("warn").hidden = false; $("warn").textContent = "The microphone stopped while the page was in the background. Reload the page and start again.";
+    }
+  }
+});
+
+/* ---------- Connection to the CarPilot screen ---------- */
+let peer = null, conn = null, retry = null;
+function setStatus(s, text) { $("status").dataset.s = s; $("statusText").textContent = text; }
+function send(m) { if (conn && conn.open) { try { conn.send(m); } catch (e) {} } }
+function connect(room) {
+  if (!window.Peer) { setStatus("bad", "No connection library. Check the internet connection and reload."); return; }
+  const target = "carpilot-" + room.toLowerCase();
+  const again = (ms) => { clearTimeout(retry); retry = setTimeout(dial, ms); };
+  function dial() {
+    if (!peer || peer.destroyed) return;
+    if (peer.disconnected) { peer.reconnect(); return; }
+    setStatus("wait", `Looking for CarPilot ${room}…`);
+    conn = peer.connect(target, { serialization: "json", reliable: false });
+    conn.on("open", () => { setStatus("ok", `Connected to CarPilot ${room}`); send({ k: "hello", role }); });
+    conn.on("close", () => { setStatus("wait", "Connection lost. Reconnecting…"); again(1500); });
+    conn.on("error", () => again(2000));
+  }
+  peer = new Peer({ debug: 1 });
+  peer.on("open", dial);
+  peer.on("disconnected", () => { setStatus("wait", "Reconnecting…"); setTimeout(() => peer.reconnect(), 1500); });
+  peer.on("error", e => {
+    if (e.type === "peer-unavailable") { setStatus("bad", `CarPilot ${room} not found. Is live mode open on the screen?`); again(3000); }
+    else if (e.type === "network" || e.type === "server-error" || e.type === "socket-error") { setStatus("bad", "No internet connection. Retrying…"); again(3000); }
+    else setStatus("bad", "Connection problem: " + e.type);
+  });
+  // a display that goes silent for a while counts as lost
+  setInterval(() => { if (conn && conn.open && conn.peerConnection && conn.peerConnection.connectionState === "failed") { conn.close(); } }, 2000);
+}
+</script>

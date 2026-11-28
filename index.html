@@ -114,6 +114,37 @@ body { background: var(--bg); color: var(--fg); font-family: var(--f-body); font
 .demo .ico { width: 16px; height: 16px; flex: none; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+.caption { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); width: min(560px, calc(100% - 28px)); padding: 12px 16px; border-radius: 16px; background: color-mix(in srgb, var(--bubble) 94%, transparent); box-shadow: 0 8px 24px rgba(0,0,0,.25); display: flex; flex-direction: column; gap: 8px; pointer-events: none; z-index: 1; }
+.caption p { margin: 0; font-size: clamp(15px, 1.5vw, 18px); font-weight: 600; text-wrap: balance; }
+.caption .keys { font-family: var(--f-mono); font-size: 11.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.caption kbd { font: inherit; color: var(--fg); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; margin-right: 4px; }
+
+/* Live mode: pairing with the phones, then a small status strip */
+.live { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); width: min(640px, calc(100% - 28px)); padding: 14px 16px; border-radius: 18px; background: color-mix(in srgb, var(--bubble) 96%, transparent); box-shadow: 0 8px 24px rgba(0,0,0,.25); display: flex; flex-direction: column; gap: 10px; z-index: 1; cursor: pointer; }
+.live-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.live-head b { font: 700 18px var(--f-display); text-transform: uppercase; letter-spacing: .05em; }
+.live-head span { font-size: 13px; color: var(--muted); font-weight: 600; }
+.live-code { font: 500 22px var(--f-mono); letter-spacing: .2em; color: var(--accent); margin-left: 6px; }
+.live-note { margin: 0; font-size: 13px; color: var(--muted); }
+.live-note code { font-family: var(--f-mono); color: var(--fg); }
+.phones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.phone { background: var(--panel-2); border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 7px; align-items: center; min-width: 0; }
+.phone .qr { width: 100%; max-width: 128px; aspect-ratio: 1; background: #fff; border-radius: 10px; padding: 7px; }
+.phone .qr svg { width: 100%; height: 100%; display: block; }
+.phone .name { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.phone .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); flex: none; }
+.phone[data-on] .dot { background: var(--ok); }
+.phone .lv { width: 100%; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.phone .lv i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s linear; }
+.phone .heard { font: 500 11.5px var(--f-mono); color: var(--muted); width: 100%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.3em; }
+.live-opt { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.live.compact { width: auto; max-width: calc(100% - 28px); padding: 8px 10px; gap: 0; }
+.live.compact .live-head, .live.compact .live-note, .live.compact .qr, .live.compact .live-opt, .live.compact .heard { display: none; }
+.live.compact .phones { display: flex; gap: 8px; }
+.live.compact .phone { flex-direction: row; padding: 5px 9px; gap: 8px; }
+.live.compact .phone .lv { width: 46px; }
+@media (max-width: 640px) { .phone .qr { max-width: 96px; } .live { padding: 12px; } }
+
 #halo { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 50; }
 
 @media (max-aspect-ratio: 1/1), (max-width: 640px) {
@@ -133,11 +164,21 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 <div class="screen">
   <section class="map-box" aria-label="Map around the car with sound pop-ups">
     <canvas id="map" aria-label="Navigation map with detected sounds shown where they come from"></canvas>
-    <div class="tag">Car<span>Pilot</span><small>Simulated sound</small></div>
+    <div class="tag">Car<span>Pilot</span><small id="tagSub">Simulated sound</small></div>
     <button type="button" class="demo-btn" id="demoBtn" aria-expanded="false" aria-controls="demo">Demo</button>
     <div class="demo" id="demo" hidden>
       <p>Trigger a sound</p>
       <div class="grid" id="triggers"></div>
+    </div>
+    <div class="caption" id="caption" hidden aria-live="polite">
+      <p id="capText"></p>
+      <div class="keys"><span><kbd>A</kbd>Story</span><span><kbd>1</kbd>Ambulance</span><span><kbd>2</kbd>Train</span><span><kbd>3</kbd>Cyclist</span><span><kbd>4</kbd>Horn</span><span><kbd>5</kbd>Shouting</span><span><kbd>0</kbd>Clear</span><span><kbd>C</kbd>Captions</span><span><kbd>P</kbd>Exit</span></div>
+    </div>
+    <div class="live" id="live" hidden title="Click to show or hide the pairing codes">
+      <div class="live-head"><b id="liveState">Live with phones</b><span>Code<span class="live-code" id="liveCode">····</span></span></div>
+      <p class="live-note">Scan one code with each phone, or open <code id="liveUrl"></code> and type the code. Every phone needs internet.</p>
+      <div class="phones" id="phones"></div>
+      <label class="live-opt"><input type="checkbox" id="liveUnknown"> Also show loud sounds the model can't name</label>
     </div>
   </section>
 
@@ -166,6 +207,7 @@ const ICONS = {
   blinker: "M10 5l-7 7 7 7M3 12h11M17 8v8M21 8v8",
   seatbelt: "M10 4a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 21v-6a5 5 0 0 1 10 0v6M8 9l9 12",
   knock: "M5 9h3l2-2h4l2 2h2v3h2v-2h1v7h-1v-2h-2v3h-3l-2 2h-3l-2-2H5zM2 11v4",
+  noise: "M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4",
   arrow: "M12 3v18M5 10l7-7 7 7",
   check: "M5 12l5 5L20 7"
 };
@@ -194,7 +236,7 @@ const TYPES = {
       if (r < 0.85) return { x: -3.5, y: rand(80, 105), vx: 0, vy: -(sp + rand(10, 14)), life: 40 };
       const s = side(); return { x: s * 95, y: nextCross(30), vx: -s * rand(10, 14), vy: 0, world: true, life: 30 };
     },
-    hint: ev => ev.trend < 0 ? "Make way: pull over to the right" : "Moving away. Check before you continue" },
+    hint: ev => ev.trend < -0.5 ? "Make way: pull over to the right" : ev.trend > 0.5 ? "Moving away. Check before you continue" : "Emergency vehicle nearby. Be ready to make way" },
   train: { label: "Train horn", level: "critical", db: 112, ripple: 1.2,
     make: () => ({ x: RAIL_X, y: rand(60, 100), vx: 0, vy: -rand(2, 5), life: 12 }),
     hint: () => "Watch for the level crossing" },
@@ -212,7 +254,11 @@ const TYPES = {
     hint: () => "Someone is shouting. Slow down" },
   people: { label: "People", level: "high", db: 80, ripple: 1.6,
     make: () => ({ x: side() * rand(6, 9), y: rand(8, 30), vx: 0, vy: 0, world: true, life: 3.5 }),
-    hint: () => "People nearby. Watch for pedestrians" }
+    hint: () => "People nearby. Watch for pedestrians" },
+  // live mode only: loud, but the sound model could not name it
+  noise: { label: "Loud sound", level: "high", db: 90, ripple: 2.0, liveOnly: true,
+    make: () => ({ x: 0, y: 10, vx: 0, vy: 0, life: 2 }),
+    hint: () => "Loud sound nearby. Look around" }
 };
 const CAR_TYPES = {
   blinker: { label: "Turn signal still on", icon: "blinker" },
@@ -222,9 +268,11 @@ const CAR_TYPES = {
 const RATES = { horn: 1.5, bike: 1, shout: 0.5, people: 0.8, siren: 0.5, screech: 0.2, train: 0.3 }; // per minute, a calm city drive
 const SPEED = 13, AMB = 62, THR = 6;
 
-const S = { t: 0, carY: 0, events: [], car: [], nextId: 1, nextCar: 90, amb: AMB, sirenIn: 0, nextScene: 50 };
+const S = { t: 0, carY: 0, events: [], car: [], nextId: 1, nextCar: 90, amb: AMB, sirenIn: 0, nextScene: 50,
+  presenter: false, story: null, captions: true, live: false };
+const sim = () => !S.presenter && !S.live;   // random made-up sounds only when nobody is steering the demo
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-const speed = () => SPEED * (1 + 0.06 * Math.sin(S.t * 0.13));
+const speed = () => SPEED * (S.presenter ? 0.5 : 1) * (1 + 0.06 * Math.sin(S.t * 0.13)); // slower in presenter mode so moments stay readable
 
 function spawn(type, over) {
   const T = TYPES[type];
@@ -258,13 +306,15 @@ function update(dt) {
   S.amb = AMB + 1.5 * Math.sin(S.t * 0.7) + 0.8 * Math.sin(S.t * 2.3);
   for (const ev of S.events) {
     const T = TYPES[ev.type];
-    ev.x += ev.vx * dt;
-    ev.y += (ev.vy - (ev.world ? sp : 0)) * dt;
+    if (!ev.live) {   // live sounds are placed by liveStep() from the phones
+      ev.x += ev.vx * dt;
+      ev.y += (ev.vy - (ev.world ? sp : 0)) * dt;
+    }
     ev.age += dt;
     ev.d = Math.hypot(ev.x, ev.y);
     ev.trend += (((ev.d - ev.prevD) / dt) - ev.trend) * 0.15;
     ev.prevD = ev.d;
-    ev.db = T.db - 20 * Math.log10(Math.max(ev.d, 1) / 5) + 1.5 * Math.sin(ev.age * 3 + ev.seed);
+    if (!ev.live) ev.db = T.db - 20 * Math.log10(Math.max(ev.d, 1) / 5) + 1.5 * Math.sin(ev.age * 3 + ev.seed);
     if (visible(ev) && !ev.buzzed && T.level === "critical") {
       ev.buzzed = true;
       if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) { try { navigator.vibrate([220, 120, 220]); } catch (e) {} }
@@ -273,7 +323,7 @@ function update(dt) {
   S.events = S.events.filter(ev => ev.age < ev.life && ev.d < 125);
   const busy = S.events.filter(visible).length >= 2; // never more than two sounds on screen at once
   for (const [type, perMin] of Object.entries(RATES)) {
-    if (!busy && Math.random() < perMin / 60 * dt) {
+    if (sim() && !busy && Math.random() < perMin / 60 * dt) {
       if ((type === "siren" || type === "train") && S.events.some(e => TYPES[e.type].level === "critical")) continue;
       spawn(type);
     }
@@ -281,7 +331,7 @@ function update(dt) {
   for (const c of S.car) c.age += dt;
   S.car = S.car.filter(c => c.age < c.life);
   S.nextCar -= dt;
-  if (S.nextCar <= 0) { spawnCar(); S.nextCar = rand(90, 150); }
+  if (S.nextCar <= 0 && sim()) { spawnCar(); S.nextCar = rand(90, 150); }
 }
 
 /* ---------- Colours ---------- */
@@ -334,6 +384,7 @@ function proj(x, y) {
   return { x: V.cx + x * V.kx * k, y: V.hz + (V.cy0 - V.hz) * k, k };
 }
 const Y1 = 420;
+let TOP = 54; // pop-ups stay below the top controls and the caption
 function quad(ctx, x0, x1, y0, y1, fill) {
   y0 = Math.max(y0, -V.D + 1); y1 = Math.min(y1, Y1);
   if (y1 <= y0) return;
@@ -416,8 +467,8 @@ function bubble(ctx, ev, anchor, s, col, grey, W, H, tail) {
   const h = 44 * s, r = 15 * s, pad = 7 * s, aw = 22 * s;
   const bw = pad + 2 * r + 9 * s + Math.max(nw, dw) + 10 * s + aw + pad;
   let bx = anchor.x - bw / 2, by = anchor.y - h - (tail ? 12 * s : 0);
-  const clipped = bx < 8 || bx + bw > W - 8 || by < 54 || by + h > H - 8;
-  bx = clamp(bx, 8, W - bw - 8); by = clamp(by, 54, H - h - 8);
+  const clipped = bx < 8 || bx + bw > W - 8 || by < TOP || by + h > H - 8;
+  bx = clamp(bx, 8, W - bw - 8); by = clamp(by, TOP, H - h - 8);
   const ink = grey ? C.muted : col;
   ctx.save();
   // shadow + body
@@ -458,6 +509,11 @@ function drawMapView() {
   // zoom so the railway (50 m to the right) sits well inside the map at the car's depth
   V = { D: 26, cx: w / 2, hz: h * 0.05, cy0: h * 0.78, kx: Math.min(w * 0.36, h * 0.42) / RAIL_X };
   drawMap(ctx, w, h);
+  TOP = 54;
+  for (const id of ["caption", "live"]) {
+    const ce = document.getElementById(id);
+    if (!ce.hidden) TOP = Math.max(TOP, ce.offsetTop + ce.offsetHeight + 10);
+  }
 
   const live = S.events.filter(visible);
   const ahead = live.filter(ev => !isBehind(ev)).sort((a, b) => b.d - a.d);   // far first, near on top
@@ -573,13 +629,239 @@ function playScene() {
   S.nextScene = 50;
 }
 
+/* ---------- Presenter mode: scripted moments for a live demo ---------- */
+const BEATS = {
+  intro: { say: "Driving through town. CarPilot listens all around the car.",
+    run: () => { S.events = []; } },
+  train: { say: "A train sounds its horn at the level crossing ahead. The bubble appears where the sound comes from.",
+    run: () => { clearCritical(); spawn("train", { x: RAIL_X, y: 70, vx: 0, vy: -3, life: 11 }); } },
+  cyclist: { say: "A cyclist rings their bell right next to the car, in the blind spot. The closer the sound, the bigger the bubble.",
+    run: () => { spawn("bike", { x: 2.6, y: -1.5, vx: 0, vy: 0.8, life: 7 }); } },
+  ambulance: { say: "An ambulance is coming up from behind. It stays grey on the map until it is beside you, but the alert already says: make way.",
+    run: () => { clearCritical(); spawn("siren", { x: -2.2, y: -60, vx: 0, vy: 8, life: 20 }); } },
+  horn: { say: "Someone honks from the lane on the left.",
+    run: () => { spawn("horn", { x: -3.5, y: 6, vx: 0, vy: 0, life: 2.6 }); } },
+  shout: { say: "People are shouting near the crossing ahead.",
+    run: () => { spawn("shout", { x: -7, y: 20, vx: 0, vy: 0, world: true, life: 3 }); spawn("people", { x: 7.5, y: 26, vx: 0, vy: 0, world: true, life: 4 }); } },
+  clear: { say: "All clear. CarPilot only speaks up when a sound matters.",
+    run: () => { S.events = []; } }
+};
+// The full story, about one minute. [seconds from start, beat]
+const STORY = [[0, "intro"], [3, "train"], [15, "cyclist"], [24, "ambulance"], [45, "horn"], [51, "shout"], [59, "clear"]];
+const KEYS = { "1": "ambulance", "2": "train", "3": "cyclist", "4": "horn", "5": "shout", "0": "clear" };
+
+const cap = $("caption");
+const clearCritical = () => { S.events = S.events.filter(ev => TYPES[ev.type].level !== "critical"); };
+function say(text) { $("capText").textContent = text; cap.hidden = !(S.presenter && S.captions); }
+function beat(name) { const b = BEATS[name]; b.run(); say(b.say); renderAlert(); }
+function setPresenter(on) {
+  if (on && S.live) setLive(false);
+  S.presenter = on; S.story = null; S.events = []; S.car = []; S.sirenIn = 0;
+  if (on) say("Presenter mode. Press A to play the story, or 1 to 5 for single moments.");
+  else cap.hidden = true;
+  $("presBtn").textContent = on ? "Leave presenter mode" : "Presenter mode";
+  renderAlert();
+}
+function playStory() { if (!S.presenter) setPresenter(true); S.events = []; S.story = { t: 0, i: 0 }; }
+function stepStory(dt) {
+  if (!S.story) return;
+  S.story.t += dt;
+  while (S.story.i < STORY.length && STORY[S.story.i][0] <= S.story.t) { beat(STORY[S.story.i][1]); S.story.i++; }
+  if (S.story.i >= STORY.length) S.story = null;
+}
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  const k = e.key.toLowerCase();
+  if (k === "p") setPresenter(!S.presenter);
+  else if (k === "a") playStory();
+  else if (k === "c") { S.captions = !S.captions; cap.hidden = !(S.presenter && S.captions); }
+  else if (k === "l") setLive(!S.live);
+  else if (k === "q" && S.live) toggleLivePanel();
+  else if (KEYS[k]) { if (!S.presenter) setPresenter(true); S.story = null; beat(KEYS[k]); }
+});
+
+/* ---------- Live mode: three phones are the car's ears ---------- */
+// Each phone sends ~10x a second how loud it is in the 300 Hz–5 kHz band plus its own quiet level,
+// and ~2x a second what the YAMNet sound model hears. The loudest phone gives the direction,
+// how far above quiet it is gives the distance, the model gives the name.
+const ROLES = ["left", "right", "rear"];
+const ROLE_LABEL = { left: "Front left", right: "Front right", rear: "Rear" };
+const EAR = { left: { x: -0.96, y: 0.29 }, right: { x: 0.96, y: 0.29 }, rear: { x: 0, y: -1 } };   // which way each phone listens
+const LIVE_MAP = [
+  [/siren|emergency vehicle/i, "siren"],
+  [/train|railroad|rail transport/i, "train"],
+  [/bicycle bell/i, "bike"],
+  [/skidding|tire squeal/i, "screech"],
+  [/vehicle horn|car horn|honking|toot|air horn|truck horn|car alarm/i, "horn"],
+  [/shout|yell|scream|bellow|whoop/i, "shout"],
+  [/crowd|chatter|babble|children playing|cheering/i, "people"]
+];
+const LIVE_THR = { siren: 0.15, train: 0.2, bike: 0.2, screech: 0.25, horn: 0.2, shout: 0.25, people: 0.3 };
+const NOT_NOISE = /silence|wind|vehicle|car|engine|motor|traffic|speech|rumble|music|noise|static|hum/i;
+const typeOf = name => { for (const [re, t] of LIVE_MAP) if (re.test(name)) return t; return null; };
+const LV = { peer: null, state: "", room: "", ph: {}, E: 0, dx: 0, dy: 1, ev: null, cand: null, candT: 0, lastHit: 0, ui: 0, compactOnce: false };
+for (const r of ROLES) LV.ph[r] = { conn: null, last: 0, db: 0, base: 0, e: 0, cls: [], clsT: 0 };
+
+const loadScript = src => new Promise((res, rej) => {
+  if (document.querySelector(`script[src="${src}"]`)) return res();
+  const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s);
+});
+function roomCode() {
+  let c = null;
+  try { c = localStorage.getItem("carpilot-room"); } catch (e) {}
+  if (!/^[A-Z0-9]{4}$/.test(c || "")) {
+    const A = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; c = "";
+    for (let i = 0; i < 4; i++) c += A[Math.floor(Math.random() * A.length)];
+    try { localStorage.setItem("carpilot-room", c); } catch (e) {}
+  }
+  return c;
+}
+const micUrl = role => new URL(`mic.html?room=${LV.room}${role ? "&role=" + role : ""}`, location.href).href;
+
+async function startLive() {
+  LV.room = roomCode();
+  $("liveCode").textContent = LV.room;
+  $("liveUrl").textContent = micUrl("").replace(/^https?:\/\//, "").replace(/\?.*$/, "");
+  $("phones").innerHTML = ROLES.map(r => `<div class="phone" id="ph-${r}"><div class="qr"></div>` +
+    `<div class="name"><span class="dot"></span>${ROLE_LABEL[r]}</div><div class="lv"><i></i></div><div class="heard">not connected</div></div>`).join("");
+  $("live").classList.remove("compact"); LV.compactOnce = false;
+  LV.state = "Connecting to the internet…"; paintLive();
+  try {
+    await Promise.all([loadScript("https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"),
+                       loadScript("https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js")]);
+  } catch (e) { LV.state = "No internet: the live libraries did not load"; paintLive(); return; }
+  if (!S.live) return;
+  for (const r of ROLES) {
+    const qr = qrcode(0, "M"); qr.addData(micUrl(r)); qr.make();
+    $("ph-" + r).querySelector(".qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  }
+  openPeer();
+}
+function openPeer() {
+  if (!S.live) return;
+  const peer = LV.peer = new Peer("carpilot-" + LV.room.toLowerCase(), { debug: 1 });
+  peer.on("open", () => { LV.state = "Waiting for phones"; paintLive(); });
+  peer.on("connection", conn => {
+    conn.on("data", m => onPhone(conn, m));
+    conn.on("close", () => { const p = LV.ph[conn.role]; if (p && p.conn === conn) { p.conn = null; p.last = 0; } });
+  });
+  peer.on("disconnected", () => { if (LV.peer === peer && !peer.destroyed) setTimeout(() => peer.reconnect(), 1500); });
+  peer.on("error", e => {
+    if (e.type === "unavailable-id") { LV.state = "Code still in use, retrying…"; peer.destroy(); setTimeout(openPeer, 4000); }
+    else if (e.type === "network" || e.type === "server-error" || e.type === "socket-error") LV.state = "No connection to the pairing server, retrying…";
+    else LV.state = "Connection problem: " + e.type;
+    paintLive();
+  });
+}
+function stopLive() {
+  if (LV.peer) { try { LV.peer.destroy(); } catch (e) {} LV.peer = null; }
+  for (const r of ROLES) Object.assign(LV.ph[r], { conn: null, last: 0, cls: [], clsT: 0 });
+  LV.ev = null; LV.E = 0;
+}
+function onPhone(conn, m) {
+  if (!m || typeof m !== "object") return;
+  if (m.k === "hello" && LV.ph[m.role]) {
+    const p = LV.ph[m.role];
+    if (p.conn && p.conn !== conn) { try { p.conn.close(); } catch (e) {} }
+    conn.role = m.role; p.conn = conn;
+  }
+  const p = LV.ph[conn.role]; if (!p) return;
+  p.last = performance.now();
+  if (m.k === "lvl") { p.db = +m.db || 0; p.base = +m.base || 0; }
+  else if (m.k === "cls" && Array.isArray(m.c)) { p.cls = m.c.slice(0, 8).map(([n, s]) => [String(n), +s || 0]); p.clsT = p.last; }
+}
+function placeLive(ev) {
+  const n = Math.hypot(LV.dx, LV.dy) || 1, E = Math.max(LV.E, THR);
+  const d = clamp(55 * Math.pow(10, -(E - THR) / 20), 3, 60);   // 6 dB above quiet ≈ 55 m, 26 dB ≈ 5 m
+  ev.x = LV.dx / n * d; ev.y = LV.dy / n * d;
+  ev.db = S.amb + THR + Math.max(0.5, LV.E - THR);
+}
+function newLive(type) {
+  if (LV.ev) LV.ev.life = LV.ev.age + 0.4;
+  const ev = spawn(type, { x: 0, y: 10, vx: 0, vy: 0, life: 10 });
+  ev.live = true; placeLive(ev); ev.prevD = ev.d = Math.hypot(ev.x, ev.y);
+  LV.ev = ev; LV.cand = null;
+}
+function liveStep(dt) {
+  const now = performance.now();
+  const fresh = ROLES.filter(r => LV.ph[r].last && now - LV.ph[r].last < 1500);
+  // direction and loudness
+  let E = 0, wx = 0, wy = 0, ws = 0;
+  for (const r of ROLES) {
+    const p = LV.ph[r];
+    p.e = fresh.includes(r) ? Math.max(0, p.db - p.base) : 0;
+    if (!fresh.includes(r)) continue;
+    E = Math.max(E, p.e);
+    const w = Math.pow(10, p.e / 10) - 1;
+    wx += w * EAR[r].x; wy += w * EAR[r].y; ws += w;
+  }
+  LV.E += (E - LV.E) * (1 - Math.exp(-dt / 0.35));
+  if (ws > 0.5) { const k = 1 - Math.exp(-dt / 0.4); LV.dx += (wx / ws - LV.dx) * k; LV.dy += (wy / ws - LV.dy) * k; }
+  // what it is: the best-scoring known sound across all phones in the last two seconds
+  const score = {}; let unnamed = false;
+  for (const r of fresh) {
+    const p = LV.ph[r]; if (now - p.clsT > 2000 || !p.cls.length) continue;
+    for (const [n, s] of p.cls) { const t = typeOf(n); if (t) score[t] = Math.max(score[t] || 0, s); }
+    if (!NOT_NOISE.test(p.cls[0][0])) unnamed = true;
+  }
+  let best = null, bs = 0;
+  for (const t in score) { const ratio = score[t] / LIVE_THR[t]; if (ratio >= 1 && ratio > bs) { bs = ratio; best = t; } }
+  if (!best && unnamed && $("liveUnknown").checked && LV.E >= 18) best = "noise";
+  const active = best && LV.E >= THR;
+  if (active) {
+    LV.lastHit = now;
+    if (!LV.ev || LV.ev.type !== best) {
+      if (LV.cand === best) LV.candT += dt; else { LV.cand = best; LV.candT = dt; }
+      if (LV.candT > (LV.ev ? 0.8 : 0.2)) newLive(best);   // switching to another sound needs a little longer
+    } else LV.cand = null;
+  }
+  if (LV.ev) {
+    // after the sound stops, hold the bubble where it was for a moment instead of letting it drift off
+    if (now - LV.lastHit < 1200) { if (active && LV.ev.type === best) placeLive(LV.ev); LV.ev.life = LV.ev.age + 10; }
+    else { LV.ev.life = LV.ev.age + 0.4; LV.ev = null; }
+  }
+  if ((LV.ui += dt) > 0.2) { LV.ui = 0; paintLive(); }
+}
+function paintLive() {
+  const now = performance.now();
+  let on = 0;
+  for (const r of ROLES) {
+    const el = $("ph-" + r); if (!el) continue;
+    const p = LV.ph[r], fresh = p.last && now - p.last < 1500;
+    if (fresh) on++;
+    el.toggleAttribute("data-on", !!fresh);
+    el.querySelector(".lv i").style.width = fresh ? Math.min(100, p.e * 3.3) + "%" : "0";
+    const top = fresh && now - p.clsT < 2000 && p.cls.find(([n]) => !/^silence$/i.test(n));
+    el.querySelector(".heard").textContent = !fresh ? "not connected" : top ? `${top[0]} ${Math.round(top[1] * 100)}%` : "listening…";
+  }
+  $("liveState").textContent = on ? `Live · ${on} of 3 phones` : (LV.state || "Live with phones");
+  $("tagSub").textContent = on ? `Live · ${on} phone${on > 1 ? "s" : ""}` : "Live · no phones yet";
+  if (on === 3 && !LV.compactOnce) { LV.compactOnce = true; $("live").classList.add("compact"); }
+}
+function toggleLivePanel() { $("live").classList.toggle("compact"); }
+function setLive(on) {
+  if (on && S.presenter) setPresenter(false);
+  S.live = on; S.events = []; S.car = []; S.sirenIn = 0;
+  $("live").hidden = !on;
+  $("liveBtn").textContent = on ? "Leave live mode" : "Live with phones";
+  if (on) startLive(); else { stopLive(); $("tagSub").textContent = "Simulated sound"; S.nextScene = 2; }
+  renderAlert();
+}
+$("live").addEventListener("click", e => { if (!e.target.closest(".live-opt")) toggleLivePanel(); });
+
 /* ---------- Demo menu ---------- */
-$("triggers").innerHTML = Object.entries(TYPES).map(([k, T]) =>
+$("triggers").innerHTML = Object.entries(TYPES).filter(([, T]) => !T.liveOnly).map(([k, T]) =>
   `<button type="button" data-spawn="${k}"><span class="lvl-${T.level}">${svgIcon(k)}</span>${T.label}</button>`).join("") +
-  `<button type="button" data-scene="1" style="grid-column:1/-1;justify-content:center">Replay scene</button>`;
+  `<button type="button" data-scene="1" style="grid-column:1/-1;justify-content:center">Replay scene</button>` +
+  `<button type="button" id="presBtn" data-presenter="1" style="grid-column:1/-1;justify-content:center">Presenter mode</button>` +
+  `<button type="button" data-story="1" style="grid-column:1/-1;justify-content:center">Play the story</button>` +
+  `<button type="button" id="liveBtn" data-live="1" style="grid-column:1/-1;justify-content:center">Live with phones</button>`;
 $("triggers").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
-  if (b.dataset.scene) { playScene(); renderAlert(); return; }
+  if (b.dataset.live) { setLive(!S.live); return; }
+  if (b.dataset.presenter) { setPresenter(!S.presenter); return; }
+  if (b.dataset.story) { playStory(); return; }
+  if (b.dataset.scene) { if (S.presenter) setPresenter(false); if (S.live) setLive(false); playScene(); renderAlert(); return; }
   if (b.dataset.spawn === "siren" || b.dataset.spawn === "train") S.events = S.events.filter(ev => TYPES[ev.type].level !== "critical");
   spawn(b.dataset.spawn); renderAlert();
 });
@@ -593,15 +875,21 @@ new MutationObserver(readTokens).observe(document.documentElement, { attributes:
 readTokens();
 playScene();
 for (const ev of S.events) if (ev.age === 0) ev.age = 0.5;
+if (location.hash === "#presenter") setPresenter(true);
+if (location.hash === "#live") setLive(true);
 update(0.016); renderAlert(); drawMapView(); drawHalo();
 
 let last = performance.now(), uiAcc = 0, tokAcc = 0;
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   S.t += dt; update(dt);
-  S.nextScene -= dt;
-  if (S.nextScene <= 0) playScene();
-  if (S.sirenIn > 0 && (S.sirenIn -= dt) <= 0) spawn("siren", { x: -2.2, y: -55, vx: 0, vy: 8, life: 40 });
+  if (S.presenter) stepStory(dt);
+  else if (S.live) liveStep(dt);
+  else {
+    S.nextScene -= dt;
+    if (S.nextScene <= 0) playScene();
+    if (S.sirenIn > 0 && (S.sirenIn -= dt) <= 0) spawn("siren", { x: -2.2, y: -55, vx: 0, vy: 8, life: 40 });
+  }
   drawMapView(); drawHalo();
   uiAcc += dt; tokAcc += dt;
   if (uiAcc > 0.2) { uiAcc = 0; renderAlert(); }

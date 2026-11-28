@@ -9,7 +9,7 @@ A CarPlay app for deaf and hard-of-hearing drivers. It listens for important sou
 - The most urgent sound becomes a large alert: what it is, where it is (clock position), whether it is getting closer, and what to do. On CarPlay this is a navigation alert banner; critical sounds stay until they are gone.
 - The screen edge facing a sound glows. Critical sounds pulse at 1.5 Hz, below the 3 Hz photosensitivity limit, and all motion stops when Reduce Motion is on.
 
-`index.html` is the original browser prototype with simulated sounds.
+`index.html` is the original browser prototype. It runs in any browser, with simulated sounds, a presenter mode for demos, and a live mode that uses three phones as microphones (see [Browser prototype](#browser-prototype) below).
 
 ### How it hears
 
@@ -45,6 +45,43 @@ In the iOS 26.5 simulator, Apple's CarPlay host process (`CarPlayTemplateUIHost`
 ### CarPlay entitlement
 
 CarPlay only shows apps that have a CarPlay entitlement. CarPilot uses the navigation entitlement (`com.apple.developer.carplay-maps`) because it is the only category that may draw its own map. The entitlement in `CarPilot/CarPilot.entitlements` works in the simulator. To install on a real iPhone, Apple must first grant it to your team ([request it here](https://developer.apple.com/contact/carplay/)); until then, remove the entitlement for device builds (the iPhone screen still works, CarPlay will not appear).
+
+### Browser prototype
+
+Open `index.html` in a browser. Sounds are simulated; the **Demo** button triggers single sounds or replays the scene.
+
+#### Presenter mode (for live demos)
+
+Open `index.html#presenter`, or press `P` (or use **Demo → Presenter mode**). Random sounds stop and the car drives slower, so each moment is easy to follow. Click the page once so it receives key presses.
+
+| Key | What happens |
+| --- | --- |
+| `A` | Play the full story (about one minute): train, cyclist, ambulance, horn, shouting, all clear |
+| `1` | Ambulance coming up from behind and passing |
+| `2` | Train horn at the level crossing ahead |
+| `3` | Cyclist's bell in the blind spot |
+| `4` | Car horn from the left lane |
+| `5` | People shouting near the crossing |
+| `0` | Clear all sounds |
+| `C` | Show or hide the captions |
+| `P` | Leave presenter mode |
+
+#### Live with three phones (real sounds, real direction)
+
+Three phones become the car's ears: front left, front right and rear, for example held at the open windows. Each one measures how loud it is (300 Hz to 5 kHz) and runs Google's YAMNet sound model (MediaPipe, on the phone) to name what it hears. It sends only those numbers to the CarPilot screen, never the audio. The loudest phone gives the direction, including front versus back. How far the sound is above the phone's quiet level gives the distance, and the model gives the name.
+
+1. Open `index.html#live` on the laptop (or press `L`, or **Demo → Live with phones**). It shows a 4-letter code and three QR codes.
+2. Scan one QR code with each phone: **Front left**, **Front right**, **Rear**. Alternatively open `mic.html` and type the code. Tap **Start listening** and allow the microphone.
+3. Stay quiet for about 10 seconds so each phone learns its quiet level. When all three are connected, the pairing panel shrinks to a status strip. Click it or press `Q` to bring the codes back.
+
+Things to know:
+
+- The pages must be served over HTTPS (for example GitHub Pages), otherwise phones block the microphone. Every device needs internet. Mobile data is fine; the phones connect through PeerJS (WebRTC).
+- Each phone also records its audio as a backup. **Stop and save recording** downloads it.
+- Keep each phone's page open with the screen on. Turn the radio off and keep talking in the car to a minimum.
+- Wind at open windows drowns everything out at speed. Drive slowly and cover the microphone with a sock or foam.
+- Test first while parked: walk around the car with a Bluetooth speaker playing a siren video.
+- Desk test without microphones: `mic.html?room=CODE&role=left&test=siren&gain=1`. Also try `test=horn` and `test=bell`, and use `gain` to make one phone louder than the others.
 
 ### Not done yet
 

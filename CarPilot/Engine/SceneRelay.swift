@@ -349,10 +349,10 @@ extension SoundEngine {
                            hint: a.hint, urgency: a.urgency == .critical ? "critical" : "warning", bearing: a.bearing)
         }
         let arrowWire = ears.arrow.map { SceneArrowWire(bearing: $0.bearing, strength: $0.strength, devices: $0.devices, isSolid: $0.isSolid) }
-        // podLevels: set from `ears.podLevels` once the sensor pod branch (SensorPodLevels.swift) is merged.
         return SceneSnapshot(type: type, seq: seq, t: Date().timeIntervalSince1970, mode: mode.rawValue,
                              source: SceneRelay.shortName(UIDevice.current.name), events: wire, alert: alertWire, arrow: arrowWire,
-                             podLevels: nil)
+                             podLevels: ears.podLevels.map { PodLevelsWire(left: $0.left, right: $0.right, rear: $0.rear,
+                                                                           bearing: $0.bearing, strength: $0.strength, time: $0.time) })
     }
 }
 

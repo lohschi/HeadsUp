@@ -47,7 +47,7 @@ A receiver drops a `scene` whose `seq` is not newer than the last one from that 
 | `events` | [SceneEventWire] | All current sounds (at most 6) |
 | `alert` | SceneAlertWire? | The big alert the source shows; absent = "All clear" |
 | `arrow` | SceneArrowWire? | Where the phones/pod agree the loudest sound is (`EarsCoordinator.arrow`) |
-| `podLevels` | PodLevelsWire? | Raw sensor pod levels; absent until the pod is wired up (see below) |
+| `podLevels` | PodLevelsWire? | Sensor pod levels from `EarsCoordinator.podLevels`; absent while no pod is sending (see below) |
 
 ### SceneEventWire
 
@@ -76,9 +76,9 @@ A receiver drops a `scene` whose `seq` is not newer than the last one from that 
 
 ### PodLevelsWire
 
-Same field names as `PodLevels` in `CarPilot/Engine/SensorPodLevels.swift` (sensor pod branch): `left`, `right`, `rear` (dB above each sensor's background, after calibration), `bearing` (optional, degrees clockwise from ahead), `strength` 0…1, `time`.
+Same field names as `PodLevels` in `CarPilot/Engine/SensorPodLevels.swift`: `left`, `right`, `rear` (dB above each sensor's background, after calibration), `bearing` (optional, degrees clockwise from ahead), `strength` 0…1, `time`.
 
-**Until the pod branch is merged:** the source sends no `podLevels`, and `--fake-scene` on the Mac sends synthetic ones. **Whoever merges second:** in `SoundEngine.sceneSnapshot` (`SceneRelay.swift`), replace `podLevels: nil` with a conversion of `ears.podLevels`.
+The source fills it from `ears.podLevels` in `SoundEngine.sceneSnapshot` (`SceneRelay.swift`): the latest 100 ms levels and the direction from the last second, sent while the pod (or the fake pod, `-fakeSensorPod`) is sending. `time` is the iPhone's uptime, only useful for staleness on the phone; use the snapshot's `t` for wall-clock time. `--fake-scene` on the Mac still sends synthetic levels without an iPhone.
 
 ### Example
 

@@ -6,8 +6,9 @@ import UIKit
 ///
 /// The map inside is the real CarPlay drawing: `CarMapViewController` from CarPlaySceneDelegate, with the same camera,
 /// look-ahead and one-word labels. Only the frame around it is drawn here: an 800 × 480 pt screen (5:3, a common
-/// CarPlay size) with a dark side strip (clock, app icons) and the map template's two buttons. It is labelled as a
-/// preview, and uses our own icons only.
+/// CarPlay size) with a dark side strip (clock, app icons) and the map template's bar: hidden, a tap on the map brings
+/// it down for a few seconds with the same button as CarPlay (Recent). It is labelled as a preview, and
+/// uses our own icons only.
 enum CarPlayPreview {
     static let isEnabled = ProcessInfo.processInfo.arguments.contains("-carplayPreview")
     /// Logical CarPlay screen size; the preview keeps this shape and scales to the simulator.
@@ -17,9 +18,12 @@ enum CarPlayPreview {
 
 struct CarPlayPreviewView: View {
     @EnvironmentObject private var engine: SoundEngine
-    @State private var showTests = false
     @AppStorage(DevTools.key) private var devTools = false
     private var showDevControls: Bool { devTools || DevTools.isOn }
+    @ObservedObject private var recent = RecentSounds.shared
+    @State private var barShown = false
+    @State private var barHide: DispatchWorkItem?
+    @State private var showRecent = false
 
     var body: some View {
         GeometryReader { geo in
@@ -42,7 +46,19 @@ struct CarPlayPreviewView: View {
         .background(Color(UIColor(hex: 0x15181C)).ignoresSafeArea())
         .preferredColorScheme(.dark)  // cars mostly show CarPlay dark; the map follows
         .statusBarHidden()
-        .onAppear(perform: turnToLandscape)
+        .onAppear {
+            turnToLandscape()
+            RecentSounds.shared.start()
+        }
+    }
+
+    /// Like CPMapTemplate with automaticallyHidesNavigationBar: down on a tap, up again after 5 s idle.
+    private func showBar() {
+        withAnimation(.easeOut(duration: 0.2)) { barShown = true }
+        barHide?.cancel()
+        let hide = DispatchWorkItem { withAnimation(.easeIn(duration: 0.3)) { barShown = false } }
+        barHide = hide
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: hide)
     }
 
     private func screen(scale k: CGFloat) -> some View {
@@ -50,21 +66,23 @@ struct CarPlayPreviewView: View {
             SideStrip(scale: k)
                 .frame(width: CarPlayPreview.stripWidth * k)
             ZStack(alignment: .top) {
-                CarMapRepresentable(engine: engine, topInset: 44 * k)
-                if showDevControls {  // a person using HeadsUp sees just the map (DevTools.swift)
-                    HStack {
-                        BarButton(title: engine.mode.carPlayTitle, scale: k) { engine.mode = engine.mode.next }
-                        Spacer()
-                        BarButton(title: "Test", scale: k) { showTests = true }
-                    }
-                    .padding(.horizontal, 10 * k)
-                    .padding(.top, 8 * k)
-                }
+                CarMapRepresentable(engine: engine, topInset: 0)  // the bar hides while the map is idle
+                    .simultaneousGesture(TapGesture().onEnded { showBar() })
                 if engine.mode == .mirror && engine.mirrorState == .waiting && showDevControls {
                     MirrorWaitingNote().scaleEffect(min(1, k * 1.1)).frame(maxHeight: .infinity)
                 }
-                if showTests {
-                    TestList(scale: k) { showTests = false }
+                if barShown {
+                    HStack {
+                        Spacer()
+                        BarButton(title: "Recent", scale: k) { showRecent = true }
+                    }
+                    .padding(.horizontal, 10 * k)
+                    .padding(.vertical, 8 * k)
+                    .background(Color.black.opacity(0.55))
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+                if showRecent {
+                    RecentList(entries: recent.entries, scale: k) { showRecent = false }
                 }
             }
         }
@@ -81,7 +99,7 @@ struct CarPlayPreviewView: View {
 /// The map from the CarPlay window, unchanged.
 private struct CarMapRepresentable: UIViewControllerRepresentable {
     let engine: SoundEngine
-    /// CarPlay keeps the map template's buttons out of the safe area; the preview does the same.
+    /// Room at the top, as CarPlay leaves for a navigation bar (none now: the template has no buttons).
     var topInset: CGFloat
 
     func makeUIViewController(context: Context) -> CarMapViewController {
@@ -155,44 +173,52 @@ private struct BarButton: View {
     }
 }
 
-/// The "Test a sound" list template, drawn like CarPlay's list: dark rows, icon, name, urgency.
-private struct TestList: View {
-    @EnvironmentObject private var engine: SoundEngine
+/// CarPlay's list template with the sounds heard on this drive, newest first.
+private struct RecentList: View {
+    let entries: [RecentSounds.Entry]
     let scale: CGFloat
     let close: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Button("‹ Back", action: close).font(.system(size: 15 * scale, weight: .semibold))
+                Button("‹ Back", action: close).font(.system(size: 15 * scale, weight: .semibold)).buttonStyle(.plain)
                 Spacer()
-                Text("Test a sound").font(.system(size: 16 * scale, weight: .bold))
+                Text("Recent sounds").font(.system(size: 16 * scale, weight: .bold))
                 Spacer()
                 Color.clear.frame(width: 50 * scale, height: 1)
             }
             .foregroundStyle(.white)
             .padding(12 * scale)
-            if engine.mode == .mirror {
-                Text("Mirror shows the other iPhone's sounds. Trigger test sounds there, or switch this screen to Demo.")
-                    .font(.system(size: 13 * scale)).foregroundStyle(.white.opacity(0.7)).padding(.horizontal, 12 * scale)
-            }
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(SoundKind.allCases) { kind in
-                        Button { engine.trigger(kind); close() } label: {
-                            HStack(spacing: 12 * scale) {
-                                Image(systemName: kind.symbol).foregroundStyle(Color(Palette.color(for: kind))).frame(width: 26 * scale)
-                                Text(kind.label).foregroundStyle(.white)
-                                Spacer()
-                                Text(kind.urgency == .critical ? "Critical" : "Warning").foregroundStyle(.white.opacity(0.55))
+            if entries.isEmpty {
+                VStack(spacing: 6 * scale) {
+                    Text("No sounds yet").font(.system(size: 17 * scale, weight: .semibold))
+                    Text("Sounds and words HeadsUp notices on this drive show up here.").font(.system(size: 13 * scale))
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        VStack(spacing: 0) {
+                            ForEach(entries) { entry in
+                                HStack(spacing: 12 * scale) {
+                                    Image(systemName: entry.symbol).foregroundStyle(Color(entry.color))
+                                        .frame(width: 26 * scale)
+                                    VStack(alignment: .leading, spacing: 2 * scale) {
+                                        Text(entry.title).foregroundStyle(.white).lineLimit(2)
+                                        Text("\(entry.place) · \(RecentSounds.ago(entry.time, now: context.date))")
+                                            .font(.system(size: 12 * scale)).foregroundStyle(.white.opacity(0.55))
+                                    }
+                                    Spacer()
+                                }
+                                .font(.system(size: 15 * scale, weight: .medium))
+                                .padding(.horizontal, 14 * scale)
+                                .frame(minHeight: 44 * scale)
+                                Divider().overlay(Color.white.opacity(0.08))
                             }
-                            .font(.system(size: 15 * scale, weight: .medium))
-                            .padding(.horizontal, 14 * scale)
-                            .frame(minHeight: 40 * scale)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(engine.mode == .mirror)
-                        Divider().overlay(Color.white.opacity(0.08))
                     }
                 }
             }

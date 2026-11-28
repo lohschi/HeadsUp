@@ -24,6 +24,35 @@ struct PodRelay: Codable {
     let packet: Data
 }
 
+/// What Google Gemini heard in the ear's last clip (the HeadsUp Sensor with a Gemini key set), about every 3 s.
+/// Labels and text only, never audio. Sent once per answer; a display that doesn't know it drops it.
+struct EarScene: Codable {
+    struct Sound: Codable {
+        /// Two to four words from Gemini, for example "Woman speaking" or "Siren wailing".
+        let label: String
+        /// One of the sensor's Gemini categories ("engine", "road", "siren_alarm", "speech", …).
+        let category: String
+        /// "faint", "clear" or "loud".
+        let loudness: String
+        /// A SoundKind raw value when the sound is one of HeadsUp's sounds, otherwise nil.
+        let kind: String?
+    }
+
+    let deviceID: String
+    let name: String
+    /// When the answer arrived, on the hub's clock. The clip ended about one Gemini round trip (~1.3 s) earlier.
+    let hubTime: TimeInterval
+    /// Length of the clip in seconds.
+    let clip: Double
+    let sounds: [Sound]
+    /// What was said, in the original language ("" without speech), and the language's name ("German").
+    let transcript: String
+    let language: String
+    /// Gemini's driving detector on the sensor: an engine or road noise for most of the last two minutes.
+    let driving: Bool
+    let summary: String
+}
+
 private enum PeerMessage: Codable {
     case reading(EarReading)
     case ping(id: Int, sent: TimeInterval)
@@ -31,6 +60,8 @@ private enum PeerMessage: Codable {
     case pod(PodRelay)
     /// Hub → ears: a command for the sensor pod (PodCommand raw value).
     case podCommand(UInt8)
+    /// Ear → hub: what Gemini heard (EarScene).
+    case scene(EarScene)
 }
 
 /// Connects phones in the car without internet (Apple's MultipeerConnectivity: Wi-Fi and Bluetooth, peer to peer).
@@ -48,6 +79,8 @@ final class PeerLink: NSObject {
     var onReading: ((EarReading) -> Void)?
     /// Hub: an ear forwarded a sensor pod packet.
     var onPod: ((PodRelay) -> Void)?
+    /// Hub: an ear sent what Gemini heard.
+    var onScene: ((EarScene) -> Void)?
     /// Ear: a hub sent a command for the sensor pod.
     var onPodCommand: ((UInt8) -> Void)?
     /// Connection count changed.
@@ -169,6 +202,17 @@ final class PeerLink: NSObject {
         }
     }
 
+    /// Ear: send what Gemini heard to every hub. Reliable: one every few seconds, and each one counts.
+    func send(scene: EarScene) {
+        let local = scene.hubTime - clockOffset
+        for link in hubs.values where link.connected && link.synced {
+            let stamped = EarScene(deviceID: scene.deviceID, name: scene.name, hubTime: local + link.offset, clip: scene.clip,
+                                   sounds: scene.sounds, transcript: scene.transcript, language: scene.language,
+                                   driving: scene.driving, summary: scene.summary)
+            send(.scene(stamped), reliable: true, over: link.session, to: [link.peer])
+        }
+    }
+
     /// Hub: ask the ears to pass a command on to their sensor pod.
     func sendPodCommand(_ raw: UInt8) {
         guard role == .hub, let session else { return }
@@ -198,6 +242,8 @@ final class PeerLink: NSObject {
             if role == .hub { onReading?(reading) }
         case .pod(let relay):
             if role == .hub { onPod?(relay) }
+        case .scene(let scene):
+            if role == .hub { onScene?(scene) }
         case .podCommand(let raw):
             if role == .ear { onPodCommand?(raw) }
         case .ping(let id, let sent):

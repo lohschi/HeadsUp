@@ -411,6 +411,16 @@ final class SensorBox: ObservableObject {
         driving.add(engine: report.engineOrRoadNoise, at: PeerLink.now)
         if driving.isDriving != wasDriving { Self.log(driving.isDriving ? "Driving: started" : "Driving: stopped") }
         Self.log(describe(report, latency: latency), tag: "Gemini")
+        // The display shows Gemini's sounds too (labels and text only, never audio).
+        if peers.clockSynced {
+            let sounds = report.sounds.map {
+                EarScene.Sound(label: $0.label, category: $0.category, loudness: $0.loudness,
+                               kind: SoundKind(rawValue: $0.kind)?.rawValue)
+            }
+            peers.send(scene: EarScene(deviceID: DeviceIdentity.id, name: Self.name, hubTime: peers.hubTime, clip: geminiInterval,
+                                       sounds: sounds, transcript: report.speech.present ? speech : "",
+                                       language: report.speech.language, driving: driving.isDriving, summary: report.summary))
+        }
     }
 
     private func handle(_ failure: GeminiScene.Failure) {

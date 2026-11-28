@@ -23,7 +23,7 @@ With the sensor pod and two Macs, the real iPhone's result is shown live on ever
 | Mac 1, surround view (`Tools/demo/mac1.sh`) | The setup from above: each sound in its direction, the pod's live levels, a trail of the last 10 s |
 | Mac 2 (`Tools/demo/mac2.sh`) | The same sound at once on a mirror iPhone, the CarPlay screen (preview frame, real CarPlay map code) and the Apple Watch |
 
-All screens follow the iPhone within half a second (measured 2–3 ms between simulators, plus up to 0.1 s between snapshots). If the iPhone's live detection fails, switch the iPhone to **Demo drive** or **Recorded drive**: the Macs keep mirroring it. Without the iPhone, `Tools/demo/mac2.sh --source-sim` and `Tools/demo/mac1.sh --fake-scene` keep both Macs running.
+All screens follow the iPhone within half a second (measured 2–3 ms between simulators, plus up to 0.1 s between snapshots). If the iPhone's live detection fails, restart Mac 2 with `Tools/demo/mac2.sh --no-build --demo-drive` (or `--recorded-drive`): the Macs keep mirroring it. Without the iPhone, `Tools/demo/mac2.sh --source-sim` and `Tools/demo/mac1.sh --fake-scene` keep both Macs running.
 
 ## Setup (before the pitch)
 
@@ -51,7 +51,7 @@ In Live mode, distances aren't shown (one microphone can't measure them), and th
 
 ## If something fails
 
-- **No detection within 3 s:** say "the room is noisy, so here's the drive we recorded." Switch to Demo (Menu → Source → Demo drive), then Menu → Replay demo scene.
+- **No detection within 3 s:** say "the room is noisy, so here's the drive we recorded." Run `Tools/demo/mac2.sh --no-build --demo-drive` on Mac 2.
 - **App crashes or the phone dies:** the Operator switches the projector to the laptop and opens `index.html#presenter`, presses `A` (full story) or `1` (ambulance) and `2` (train).
 - **Projector or mirroring fails:** play the video from the laptop.
 - **Someone asks about CarPlay:** point at the CarPlay preview on Mac 2 and say honestly that it is the real CarPlay map code in a preview frame: the CarPlay screen is built, but Apple's current simulators can't display map apps, and real cars need Apple's entitlement.

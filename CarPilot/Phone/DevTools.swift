@@ -1,8 +1,11 @@
 import Foundation
 
-/// Developer tools: the source switch (live, demo drive, recorded drive, mirror), test sounds, the demo scene and the
-/// other knobs used to build and demo HeadsUp. Off by default, so the app looks exactly like it does for someone using
-/// it: no "Demo" or "Test" buttons, and the status says "Listening" even while a demo source runs in the background.
+/// Developer tools: test sounds, sharing with the demo Macs and the other knobs used to build HeadsUp. Off by default,
+/// so the app looks exactly like it does for someone using it.
+///
+/// The source (live, demo drive, recorded drive, mirror) has no switch anywhere in the app or on CarPlay, not even
+/// here: it is set in the background by launch arguments (`-mode live|demo|replay`, `-demo`, `-mirror`, `-display`)
+/// or the stored `mode` default, as Tools/demo/mac2.sh does. The status then still says "Listening".
 ///
 /// Switch on with a long press (1.5 s) on the HeadsUp name at the top left, or launch with `-devTools`.
 enum DevTools {

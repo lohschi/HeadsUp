@@ -27,7 +27,8 @@ struct ContentView: View {
                     // With very large text the alert needs the room more than the map does.
                     .frame(height: wide ? nil : geo.size.height * (typeScale > 1.5 ? 0.36 : 0.52))
                 AlertPanel(alert: engine.alert, compact: !wide,
-                           emptyTitle: engine.mode == .mirror && engine.mirrorState == .waiting ? "Waiting…" : "All clear")
+                           emptyTitle: engine.mode == .mirror && engine.mirrorState == .waiting ? "Waiting…" : "All clear",
+                           nearby: engine.nearbyLine)
                     .id(highContrast)  // re-resolve the palette when high contrast is switched
                     .frame(width: wide ? max(300, geo.size.width * 0.38) : nil)
                     .frame(maxHeight: .infinity)
@@ -117,25 +118,21 @@ private struct StatusPill: View {
     }
 
     private var status: (String, Color) {
-        // For someone using the app there is only "listening": demo sources run in the background unannounced.
-        if !(devTools || DevTools.isOn) {
-            switch engine.mode {
-            case .demo, .replay: return ("Listening", Color(Palette.ok))
-            case .mirror: return engine.mirrorState == .waiting ? ("Connecting…", Color(Palette.warn)) : ("Listening", Color(Palette.ok))
-            case .live:
-                if case .remote = engine.listenerState, engine.ears.useFakePod { return ("Listening · sensor box", Color(Palette.ok)) }
+        // Demo drive and recorded drive run in the background unannounced: the app only ever says "Listening".
+        switch engine.mode {
+        case .demo, .replay: return ("Listening", Color(Palette.ok))
+        case .mirror:
+            if !(devTools || DevTools.isOn) {
+                return engine.mirrorState == .waiting ? ("Connecting…", Color(Palette.warn)) : ("Listening", Color(Palette.ok))
             }
-        }
-        if engine.mode == .demo { return ("Demo drive", Color(Palette.warn)) }
-        if engine.mode == .mirror {
             switch engine.mirrorState {
             case .waiting: return ("Waiting for iPhone…", Color(Palette.warn))
             case .showing(let source, _): return ("Mirror · \(source)", Color(Palette.accent))
             }
-        }
-        if engine.mode == .replay {
-            let t = Int(engine.replayClock)
-            return ("Recorded drive \(t / 60):\(String(format: "%02d", t % 60))\(engine.replayFastForward ? " ››" : "")", Color(Palette.accent))
+        case .live:
+            if case .remote = engine.listenerState, engine.ears.useFakePod, !(devTools || DevTools.isOn) {
+                return ("Listening · sensor box", Color(Palette.ok))
+            }
         }
         switch engine.listenerState {
         case .listening(let stereo): return (stereo ? "Listening · stereo" : "Listening", Color(Palette.ok))
@@ -161,6 +158,7 @@ private struct ControlsMenu: View {
         Menu {
             // Only what a person using HeadsUp needs. Everything technical (sources, test sounds, phones as ears,
             // the sensor pod, calibration) lives in the Sensor box screen; the developer parts only with DevTools on.
+            // There is no source switch: demo and recorded drives are launch arguments only (DevTools.swift).
             EarsMenuItems()
             Section("Display") {
                 Toggle("Larger bubbles", isOn: $largerBubbles)

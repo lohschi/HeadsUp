@@ -10,7 +10,10 @@
 #
 #   Tools/demo/mac2.sh                  build, install, launch
 #   Tools/demo/mac2.sh --no-build       reuse the last build (faster restart)
-#   Tools/demo/mac2.sh --fake           rehearse without the sensor box: a fake pod (a sound circling) and a fake siren
+#   Tools/demo/mac2.sh --fake           rehearse without the sensor box: a fake pod (a sound circling), a fake siren
+#                                       and fake Gemini answers (words, a siren, a dog, a horn every 3 s)
+#   Tools/demo/mac2.sh --demo-drive     fallback without the sensor box: the simulated city drive, in the background
+#   Tools/demo/mac2.sh --recorded-drive fallback without the sensor box: the recorded test drive, in the background
 #   Tools/demo/mac2.sh --mirror-iphone  old layout: the real iPhone is the display, "HeadsUp iPhone" mirrors it
 #   Tools/demo/mac2.sh --stop           quit the apps and shut the simulators down
 #
@@ -24,14 +27,16 @@ WATCH_BUNDLE=de.hackatum.carpilot.watchkitapp
 # Outside the repo: the repo may sit in an iCloud folder, and codesign rejects the Finder metadata iCloud adds.
 DD=${HEADSUP_DERIVED_DATA:-$HOME/Library/Developer/Xcode/DerivedData/HeadsUp-demo}
 
-BUILD=1 FAKE=0 MIRROR_IPHONE=0 STOP=0
+BUILD=1 FAKE=0 MIRROR_IPHONE=0 STOP=0 DRIVE=
 for arg in "$@"; do
   case $arg in
     --no-build) BUILD=0 ;;
     --fake) FAKE=1 ;;
+    --demo-drive) DRIVE=demo ;;
+    --recorded-drive) DRIVE=replay ;;
     --mirror-iphone) MIRROR_IPHONE=1 ;;
     --stop) STOP=1 ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -172,12 +177,19 @@ if (( MIRROR_IPHONE )); then
   setdef "$PHONE" mode -string mirror; setdef "$PHONE" ears.displayOnly -bool NO
   setdef "$PHONE" ears.fakePod -bool NO; setdef "$PHONE" ears.fakePhoneSiren -bool NO
   xcrun simctl launch --terminate-running-process "$PHONE" $BUNDLE -mirror >/dev/null
+elif [[ -n $DRIVE ]]; then
+  # The app has no source switch on screen: the drive is set here and runs in the background ("Listening").
+  setdef "$PHONE" mode -string $DRIVE; setdef "$PHONE" scene.share -bool YES
+  setdef "$PHONE" ears.role -string hub; setdef "$PHONE" ears.displayOnly -bool NO
+  setdef "$PHONE" ears.fakePod -bool NO; setdef "$PHONE" ears.fakePhoneSiren -bool NO
+  xcrun simctl launch --terminate-running-process "$PHONE" $BUNDLE -mode $DRIVE -source >/dev/null
 else
   setdef "$PHONE" mode -string live; setdef "$PHONE" scene.share -bool YES
   setdef "$PHONE" ears.role -string hub; setdef "$PHONE" ears.displayOnly -bool YES
   if (( FAKE )); then F=YES; else F=NO; fi
   setdef "$PHONE" ears.fakePod -bool $F; setdef "$PHONE" ears.fakePhoneSiren -bool $F
-  xcrun simctl launch --terminate-running-process "$PHONE" $BUNDLE -display >/dev/null
+  if (( FAKE )); then EXTRA=(-fakeGemini); else EXTRA=(); fi
+  xcrun simctl launch --terminate-running-process "$PHONE" $BUNDLE -display "${EXTRA[@]}" >/dev/null
 fi
 prepare "$CARPLAY"
 setdef "$CARPLAY" mode -string mirror
@@ -212,6 +224,12 @@ APPLESCRIPT
 if (( MIRROR_IPHONE )); then
   ROLE="the real iPhone's screen, Mirror mode"
   WAIT='It shows "Waiting for iPhone…" until the real iPhone (HeadsUp open, Menu › Share with Macs nearby on) is nearby.'
+elif [[ $DRIVE == demo ]]; then
+  ROLE='the app, playing the simulated city drive (train, people, then an ambulance from behind)'
+  WAIT='Nothing to wait for: the drive starts at once.'
+elif [[ $DRIVE == replay ]]; then
+  ROLE='the app, playing the recorded test drive'
+  WAIT='Nothing to wait for: the recording starts at once.'
 elif (( FAKE )); then
   ROLE='the app, with a fake sensor pod and a fake siren (no hardware needed)'
   WAIT='Nothing to wait for: a siren circles the car.'

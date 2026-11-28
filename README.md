@@ -27,7 +27,7 @@ A **sensor box** sits in the middle: a real iPhone 12 as the microphone (the sma
 
 ### Demo mode
 
-**Demo drive** replays the prototype's simulated city drive: a train on the right, people on the left, then an ambulance from behind. Single sounds can be triggered from the iPhone menu or from **Test** on the CarPlay screen, in either mode. The simulator starts in demo mode; a real iPhone starts on the live microphone.
+**Demo drive** replays the prototype's simulated city drive: a train on the right, people on the left, then an ambulance from behind. **Recorded drive** plays a real test drive. Neither has a switch in the app or on CarPlay, as in the real product: they run in the background, set by launch arguments (`-mode demo`, `-mode replay`, `-mode live`) or `Tools/demo/mac2.sh --demo-drive` / `--recorded-drive`, and the app just says "Listening". Single test sounds are under developer tools (long press on the HeadsUp name, then Menu › Sensor box…). The simulator starts in demo mode; a real iPhone starts on the live microphone.
 
 ### Project layout
 

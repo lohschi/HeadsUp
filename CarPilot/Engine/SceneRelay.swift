@@ -30,6 +30,41 @@ struct SceneSnapshot: Codable, Equatable {
     var arrow: SceneArrowWire?
     /// Raw sensor pod levels (left, right, rear). Nil until the pod is connected.
     var podLevels: PodLevelsWire?
+    /// What Gemini heard on the sensor box lately (all its sounds and the words said), nil without. Optional and
+    /// iPhone-to-iPhone only: HeadsUpMac doesn't read it (unknown keys are ignored), so it isn't in SceneReceiver.
+    var nearby: SceneNearbyWire? = nil
+}
+
+/// GeminiNearby on the wire.
+struct SceneNearbyWire: Codable, Equatable {
+    struct Sound: Codable, Equatable {
+        var label: String
+        var category: String
+        /// SoundKind raw value, or nil.
+        var kind: String?
+    }
+    /// Counts up with each Gemini answer on the source.
+    var id: Int
+    var sounds: [Sound]
+    var transcript: String
+    var language: String
+    var driving: Bool
+    /// Seconds since the source got the answer.
+    var age: Double
+
+    init(_ n: GeminiNearby) {
+        id = n.id
+        sounds = n.sounds.map { Sound(label: $0.label, category: $0.category, kind: $0.kind?.rawValue) }
+        transcript = n.transcript
+        language = n.language
+        driving = n.driving
+        age = (Date().timeIntervalSince(n.time) * 10).rounded() / 10
+    }
+
+    var model: GeminiNearby {
+        GeminiNearby(id: id, sounds: sounds.map { .init(label: $0.label, category: $0.category, kind: $0.kind.flatMap(SoundKind.init)) },
+                     transcript: transcript, language: language, driving: driving, time: Date().addingTimeInterval(-age))
+    }
 }
 
 /// One sound, as `SoundEvent` on the source.
@@ -352,7 +387,8 @@ extension SoundEngine {
         return SceneSnapshot(type: type, seq: seq, t: Date().timeIntervalSince1970, mode: mode.rawValue,
                              source: SceneRelay.shortName(UIDevice.current.name), events: wire, alert: alertWire, arrow: arrowWire,
                              podLevels: ears.podLevels.map { PodLevelsWire(left: $0.left, right: $0.right, rear: $0.rear,
-                                                                           bearing: $0.bearing, strength: $0.strength, time: $0.time) })
+                                                                           bearing: $0.bearing, strength: $0.strength, time: $0.time) },
+                             nearby: nearby.map(SceneNearbyWire.init))
     }
 }
 

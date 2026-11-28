@@ -48,7 +48,7 @@ struct EarsSetupView: View {
                             }
                         }
                         if engine.mode != .live && (devTools || DevTools.isOn) {
-                            Label("Switch to Live microphone to combine the phones.", systemImage: "exclamationmark.triangle")
+                            Label("Phones are combined only with the live microphone (launch with -mode live).", systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(.orange)
                         }
                     }
@@ -201,8 +201,10 @@ private struct PodLevelBar: View {
     }
 }
 
-/// The knobs for building and demoing HeadsUp: where sounds come from, test sounds, the demo scene and sharing with the
-/// demo Macs. Only shown with developer tools on (DevTools.swift); a person using the app never sees them.
+/// The knobs for building HeadsUp: test sounds and sharing with the demo Macs. Only shown with developer tools on
+/// (DevTools.swift); a person using the app never sees them. There is deliberately no source switch: Demo drive,
+/// Recorded drive and Mirror run in the background, set by launch arguments (`-mode demo|replay|live`, `-mirror`,
+/// see Tools/demo/mac2.sh), never from the app's screens.
 private struct DeveloperToolsSection: View {
     @EnvironmentObject private var engine: SoundEngine
     @AppStorage(DevTools.key) private var devTools = false
@@ -210,29 +212,20 @@ private struct DeveloperToolsSection: View {
 
     var body: some View {
         Section {
-            Picker("Source", selection: $engine.mode) {
-                ForEach(SoundEngine.Mode.allCases) { Text($0.title).tag($0) }
-            }
             if engine.mode != .mirror {
                 Toggle("Guess direction with iPhone mics", isOn: $engine.estimateDirection)
                 Toggle("Share with Macs nearby", isOn: $engine.shareScene)
-            }
-            if engine.mode == .replay {
-                Toggle("Play recorded sound", isOn: $engine.replaySound)
-            }
-            if engine.mode != .mirror {
                 Menu {
                     ForEach(SoundKind.allCases) { kind in
                         Button { engine.trigger(kind); close() } label: { Label(kind.label, systemImage: kind.symbol) }
                     }
                 } label: { Label("Test a sound", systemImage: "speaker.wave.2") }
-                Button { engine.replayScene(); close() } label: { Label("Replay demo scene", systemImage: "play.circle") }
             }
             Toggle("Developer tools", isOn: $devTools)
         } header: {
             Text("Developer tools")
         } footer: {
-            Text("Hidden for people using the app. Switch on or off with a long press on the HeadsUp name, or launch with -devTools. With them off, a demo source keeps running in the background and the app shows \u{201C}Listening\u{201D}.")
+            Text("Hidden for people using the app. Switch on or off with a long press on the HeadsUp name, or launch with -devTools.")
         }
     }
 }

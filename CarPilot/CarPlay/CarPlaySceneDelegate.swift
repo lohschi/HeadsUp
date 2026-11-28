@@ -2,8 +2,9 @@ import CarPlay
 import Combine
 import UIKit
 
-/// The CarPlay screen: the sound map as the base view of a map template, and buttons to switch between the live
-/// microphone, the demo drive, the recorded drive and Mirror (another iPhone's scene, see SceneRelay).
+/// The CarPlay screen: the sound map as the base view of a map template. The navigation bar hides while the map is
+/// idle and comes down on a tap, with one button: Recent (the sounds heard on this drive). There are no demo controls: the source (live microphone, demo drive, recorded drive,
+/// Mirror) is set only by launch arguments or the stored setting, never on the car's screen, like in the real product.
 /// `CarPlayPreview/` shows the same map in a CarPlay-sized frame on a plain simulator, because the CarPlay simulator
 /// doesn't work on the current runtimes.
 ///
@@ -32,25 +33,16 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // ("-[CPSTemplateInstance vehicleSupportsDestinationSharing]: unrecognized selector"), and the iOS 27
         // simulators never show the CarPlay window. Test CarPlay on an iOS 18 simulator or a real car. See README.
         let template = CPMapTemplate()
-        template.automaticallyHidesNavigationBar = false
+        template.automaticallyHidesNavigationBar = true  // a clear map; a tap brings the bar down
         mapTemplate = template
         refreshButtons()
         interfaceController.setRootTemplate(template, animated: false, completion: nil)
 
         engine.start()
+        RecentSounds.shared.start()
         engine.$mode.combineLatest(engine.$listenerState)
             .receive(on: RunLoop.main)
-            .sink { [weak self] mode, state in
-                self?.refreshButtons(mode: mode)
-                self?.explainMicrophone(mode: mode, state: state)
-            }
-            .store(in: &cancellables)
-        // Developer tools switched on or off on the iPhone: show or hide the buttons.
-        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
-            .receive(on: RunLoop.main)
-            .map { _ in DevTools.isOn }
-            .removeDuplicates()
-            .sink { [weak self] _ in self?.refreshButtons() }
+            .sink { [weak self] mode, state in self?.explainMicrophone(mode: mode, state: state) }
             .store(in: &cancellables)
     }
 
@@ -64,48 +56,32 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     // MARK: Buttons
 
-    /// Only with developer tools on (DevTools.swift): someone using HeadsUp sees just the map.
-    private func refreshButtons(mode: SoundEngine.Mode? = nil) {
+    private func refreshButtons() {
         guard let mapTemplate else { return }
-        guard DevTools.isOn else {
-            mapTemplate.leadingNavigationBarButtons = []
-            mapTemplate.trailingNavigationBarButtons = []
-            return
-        }
-        let mode = mode ?? engine.mode
-        let modeButton = CPBarButton(title: mode.carPlayTitle) { [weak self] _ in
-            guard let self else { return }
-            self.engine.mode = self.engine.mode.next
-        }
-        let soundsButton = CPBarButton(title: "Test") { [weak self] _ in self?.showTestSounds() }
-        mapTemplate.leadingNavigationBarButtons = [modeButton]
-        mapTemplate.trailingNavigationBarButtons = [soundsButton]
+        let recent = CPBarButton(title: "Recent") { [weak self] _ in self?.showRecent() }
+        mapTemplate.trailingNavigationBarButtons = [recent]
     }
 
-    /// A list to trigger single sounds, so CarPlay can be tried without a real siren.
-    private func showTestSounds() {
-        let items: [CPListItem] = SoundKind.allCases.map { kind in
-            let item = CPListItem(text: kind.label, detailText: kind.urgency == .critical ? "Critical" : "Warning",
-                                  image: Self.symbol(kind.symbol, color: Palette.color(for: kind)))
-            item.handler = { [weak self] _, done in
-                self?.engine.trigger(kind)
-                done()
-                self?.interfaceController?.popTemplate(animated: true, completion: nil)
-            }
-            return item
+    /// The sounds heard on this drive, newest first.
+    private func showRecent() {
+        let now = Date()
+        // CarPlay refuses lists longer than its limit (often 12 rows while driving).
+        let items: [CPListItem] = RecentSounds.shared.entries.prefix(CPListTemplate.maximumItemCount).map { entry in
+            CPListItem(text: entry.title, detailText: "\(entry.place) · \(RecentSounds.ago(entry.time, now: now))",
+                       image: Self.symbol(entry.symbol, color: entry.color))
         }
-        let replay = CPListItem(text: "Replay demo scene", detailText: "Train, people, then an ambulance from behind",
-                                image: UIImage(systemName: "play.circle.fill"))
-        replay.handler = { [weak self] _, done in
-            self?.engine.replayScene()
-            done()
-            self?.interfaceController?.popTemplate(animated: true, completion: nil)
+        let list = CPListTemplate(title: "Recent sounds", sections: [CPListSection(items: items)])
+        list.emptyViewTitleVariants = ["No sounds yet"]
+        list.emptyViewSubtitleVariants = ["Sounds and words HeadsUp notices on this drive show up here."]
+        interfaceController?.pushTemplate(list, animated: true) { _, error in
+            if let error { print("[CarPlay] Recent list not shown: \(error.localizedDescription)") }
         }
-        let list = CPListTemplate(title: "Test a sound", sections: [
-            CPListSection(items: items, header: "Simulate one sound", sectionIndexTitle: nil),
-            CPListSection(items: [replay]),
-        ])
-        interfaceController?.pushTemplate(list, animated: true, completion: nil)
+    }
+
+    private static func symbol(_ name: String, color: UIColor, size: CGFloat = 24) -> UIImage? {
+        let config = UIImage.SymbolConfiguration(pointSize: size, weight: .bold)
+        return (UIImage(systemName: name, withConfiguration: config) ?? UIImage(systemName: "waveform", withConfiguration: config))?
+            .withTintColor(color, renderingMode: .alwaysOriginal)
     }
 
     // MARK: Setup messages
@@ -125,30 +101,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             CPAlertAction(title: "OK", style: .default) { _ in interfaceController.dismissTemplate(animated: true, completion: nil) },
         ])
         interfaceController.presentTemplate(alert, animated: true, completion: nil)
-    }
-
-    private static func symbol(_ name: String, color: UIColor, size: CGFloat = 24) -> UIImage? {
-        let config = UIImage.SymbolConfiguration(pointSize: size, weight: .bold)
-        return (UIImage(systemName: name, withConfiguration: config) ?? UIImage(systemName: "waveform", withConfiguration: config))?
-            .withTintColor(color, renderingMode: .alwaysOriginal)
-    }
-}
-
-extension SoundEngine.Mode {
-    /// The one word on the CarPlay mode button (and in the CarPlay preview).
-    var carPlayTitle: String {
-        switch self {
-        case .live: return "Live"
-        case .demo: return "Demo"
-        case .replay: return "Recorded"
-        case .mirror: return "Mirror"
-        }
-    }
-
-    /// The mode button cycles Live → Demo → Recorded drive → Mirror → Live.
-    var next: SoundEngine.Mode {
-        let all = Self.allCases
-        return all[(all.firstIndex(of: self)! + 1) % all.count]
     }
 }
 

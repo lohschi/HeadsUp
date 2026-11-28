@@ -48,6 +48,7 @@ A receiver drops a `scene` whose `seq` is not newer than the last one from that 
 | `alert` | SceneAlertWire? | The big alert the source shows; absent = "All clear" |
 | `arrow` | SceneArrowWire? | Where the phones/pod agree the loudest sound is (`EarsCoordinator.arrow`) |
 | `podLevels` | PodLevelsWire? | Sensor pod levels from `EarsCoordinator.podLevels`; absent while no pod is sending (see below) |
+| `nearby` | SceneNearbyWire? | What Gemini on the sensor box heard lately: `id` (counts up per answer), `sounds` (`label`, `category`, `kind`?), `transcript`, `language`, `driving`, `age` (s). iPhone mirrors only; HeadsUpMac doesn't read it. Absent without a Gemini answer in the last 10 s |
 
 ### SceneEventWire
 
@@ -93,7 +94,7 @@ The source fills it from `ears.podLevels` in `SoundEngine.sceneSnapshot` (`Scene
 
 ## Mirror mode (iPhone)
 
-- **Menu › Source › Mirror of another iPhone**, the CarPlay mode button (Live → Demo → Recorded → Mirror), or the launch argument `-mirror`.
+- The launch argument `-mirror` (or `-mode mirror`). There is no switch for it in the app or on CarPlay.
 - No microphone, no demo, no replay. The events are replaced by each snapshot's, with the same ids. Positions come from bearing and loudness, the way `livePosition` places live sounds (radius 60 − 45 × loudness), or from `distance` when the source knows it. They glide there each frame.
 - The alert follows the source's `alert.id`, so both screens always show the same alert. The Apple Watch paired with a mirror gets it through `WatchBridge`, unchanged.
 - No snapshot for 3 s: the screen clears and shows "Waiting for iPhone…".

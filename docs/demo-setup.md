@@ -39,7 +39,7 @@ Install **HeadsUp Sensor** on the iPhone 12 from Xcode: scheme `HeadsUpSensor`, 
 4. The first time each app uses the local network, iOS and macOS ask for permission. Allow it on the iPhone 12 ("find devices on local networks") and on both Macs. On the iPhone 12 also allow Bluetooth (for the pod).
 5. Calibrate the pod: in HeadsUp Sensor on the iPhone 12, Calibrate, with a steady sound right above the middle of the pod.
 6. Live captions work without any key: allow speech recognition, pick Deutsch or English in the Live captions card. They run on the iPhone only (if it says on-device recognition isn't available, add the language under Settings › General › Keyboard › Dictation Languages).
-7. Optional, Gemini: copy the Gemini API key on a Mac, then tap **Paste** in HeadsUp Sensor's Gemini card (Universal Clipboard), or type it. "Key works" means it's set. The sensor then shows every sound around (water, people talking, music…), transcribes speech and shows "Driving" after about two minutes of engine noise. This sends audio clips to Google, one per interval (20 a minute at the default 3 s): check the quota of your key in Google AI Studio.
+7. Optional, Gemini: copy the Gemini API key on a Mac, then tap **Paste** in HeadsUp Sensor's Gemini card (Universal Clipboard), or type it. "Key works" means it's set. The sensor then shows every sound around (water, people talking, music…), transcribes speech and shows "Driving" after about two minutes of engine noise. This sends audio clips to Google, one per interval (20 a minute at the default 3 s): check the quota of your key in Google AI Studio. The display shows Gemini's results too: its sirens, horns etc. as edge lights from the pod's direction, the last words said under "All clear", and everything in CarPlay's Recent list.
 
 ## Start order on the day
 
@@ -68,7 +68,7 @@ Install **HeadsUp Sensor** on the iPhone 12 from Xcode: scheme `HeadsUpSensor`, 
 Pick the first that works.
 
 1. **No sensor box:** `Tools/demo/mac2.sh --fake`. The display gets a fake pod (sound circling the car) and a fake siren; CarPlay preview, watch and Mac 1 all follow.
-2. **Demo drive on the display:** on "HeadsUp iPhone", Menu › Source › **Demo drive** (the simulated train, people and ambulance) or **Recorded drive** (a real test drive). Menu › Test a sound triggers single sounds on cue. Everything stays shared.
+2. **Demo drive on the display:** `Tools/demo/mac2.sh --no-build --demo-drive` (the simulated train, people and ambulance) or `--recorded-drive` (a real test drive). The app has no source switch on screen; it runs the drive in the background and says "Listening". With developer tools on (long press on the HeadsUp name), Menu › Sensor box… › Test a sound triggers single sounds on cue. Everything stays shared.
 3. **Old layout:** the real iPhone 12 as the display (Live microphone, Share with Macs nearby, pod connected to it) and `Tools/demo/mac2.sh --mirror-iphone`: "HeadsUp iPhone" mirrors the real one.
 4. **Mac 1 alone:** `Tools/demo/mac1.sh --fake-scene`: a siren circling, a horn from the left, people behind, the turn signal and synthetic pod levels.
 5. **Browser prototype** (`index.html#presenter`) or the pre-recorded video, as in `Pitch/demo.md`.

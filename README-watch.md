@@ -64,7 +64,7 @@ Labels were checked on a Mac with `SNClassifySoundRequest(classifierIdentifier: 
 
 - Cabin sounds have `isInCabin` and never get a position (`SoundEvent.position` stays nil). The map shows them as "around you" rings at the car. The alert says "Inside the car", and the "others" chip says "· in the car". On the watch they show a car icon and "In the car".
 - The time rule is in `CabinSoundGate`, applied in `SoundEngine.ingest`. A lane change (a few seconds of ticking) never triggers it.
-- **Demo:** all three are in the iPhone **Menu > Test a sound** and the CarPlay **Test** list. They also come up rarely in Demo drive. In the scripted scene, the turn signal is left on after the driver pulled over for the ambulance (about 37 s in). Demo cabin sounds appear immediately, as if the 20 s had already passed.
+- **Demo:** all three are in the iPhone's developer tools (**Menu › Sensor box… › Test a sound**). They also come up rarely in Demo drive. In the scripted scene, the turn signal is left on after the driver pulled over for the ambulance (about 37 s in). Demo cabin sounds appear immediately, as if the 20 s had already passed.
 
 ## Our own chime model (Create ML)
 
@@ -92,7 +92,7 @@ Apple's classifier knows "beep" and "chime" in general. A small model trained on
 ### Simulator (what we verified)
 1. Boot a paired iPhone + Apple Watch simulator pair (Xcode > Window > Devices and Simulators shows the pairs).
 2. Run the **CarPilot** scheme on the iPhone simulator and the **HeadsUpWatch** scheme on the paired watch simulator.
-3. The iPhone simulator starts in Demo drive. Within seconds the watch shows "Train horn · Ahead right". The siren follows at about 13 s, and "Turn signal on · In the car" at about 37 s. Use **Menu > Test a sound** on the iPhone for single sounds.
+3. The iPhone simulator starts in Demo drive. Within seconds the watch shows "Train horn · Ahead right". The siren follows at about 13 s, and "Turn signal on · In the car" at about 37 s. For single sounds, switch on developer tools (long press on the HeadsUp name) and use **Menu › Sensor box… › Test a sound**.
 
 The simulator does **not** vibrate, so haptic patterns can only be judged on a real watch. Notification forwarding from iPhone to watch also does not happen between simulators.
 

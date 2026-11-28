@@ -57,6 +57,14 @@ final class SoundEngine: ObservableObject {
 
     @Published private(set) var listenerState: ListenerState = .off
     @Published private(set) var alert: SoundAlert?
+    /// What Gemini heard on the sensor box lately (GeminiNearby.swift), nil after `GeminiNearby.showFor` without news.
+    @Published private(set) var nearby: GeminiNearby?
+    /// The alert panel's line under "All clear": the last words said within 10 s, else the last other sounds Gemini
+    /// named within 10 s. Kept apart from `nearby`, so words stay readable when the next answer has none.
+    @Published private(set) var nearbyLine: String?
+    private var lastWords: (text: String, time: Date)?
+    private var lastOthers: (text: String, time: Date)?
+    private var nearbyCount = 0
     /// Recorded drive: seconds into the recording (updated twice a second), and whether it is skipping a quiet stretch.
     @Published private(set) var replayClock: Double = 0
     @Published private(set) var replayFastForward = false
@@ -136,6 +144,7 @@ final class SoundEngine: ObservableObject {
 
         listener.onReading = { [weak self] in self?.handleReading($0) }
         ears.onFused = { [weak self] in self?.ingestFused($0) }
+        ears.onScene = { [weak self] scene, bearing, solid in self?.ingestGemini(scene, bearing: bearing, solid: solid) }
         ears.onRoleChange = { [weak self] in self?.applyMode() }
         listener.onRestart = { [weak self] result in
             switch result {
@@ -273,6 +282,8 @@ final class SoundEngine: ObservableObject {
         let dt = min(0.1, now - lastTick)
         lastTick = now
         time += dt
+        if let n = nearby, !n.isFresh { nearby = nil }
+        if nearbyLine != nil { updateNearbyLine() }
 
         if mode == .mirror && ears.role == .hub {
             tickMirror(dt: dt)
@@ -393,6 +404,46 @@ final class SoundEngine: ObservableObject {
         updateAlert()
     }
 
+    /// What Gemini heard on the sensor box (EarScene, about every 3 s). Its sounds that are HeadsUp kinds show like
+    /// the classifier's, with the pod's direction, and stay until the next answer is due; a sound the classifier
+    /// already shows only lives on. Gemini names sounds even through engine noise, so its own loudness word replaces
+    /// the 8 dB rule: "faint" only counts for critical sounds. Cabin sounds keep to the classifier and its gate.
+    private func ingestGemini(_ scene: EarScene, bearing: Double?, solid: Bool) {
+        guard mode == .live, ears.role == .hub else { return }
+        nearbyCount += 1
+        noteNearby(GeminiNearby(scene, id: nearbyCount))
+        let hold = scene.clip + 2
+        for s in scene.sounds {
+            guard let kind = s.kind.flatMap(SoundKind.init), !kind.isInCabin else { continue }
+            guard s.loudness != "faint" || kind.urgency == .critical else { continue }
+            if let i = events.firstIndex(where: { $0.isLive && $0.kind == kind }) {
+                events[i].life = max(events[i].life, events[i].age + hold)
+                if events[i].position == nil, bearing != nil {
+                    events[i].position = livePosition(bearing: bearing, loudness: events[i].loudness, previous: nil)
+                }
+                continue
+            }
+            let prominence: Double = s.loudness == "loud" ? 24 : s.loudness == "clear" ? 14 : 9
+            upsertLive(kind: kind, confidence: 0.8, level: prominence, prominence: prominence, bearing: bearing, solid: solid, hold: hold)
+        }
+        trimEvents()
+        updateAlert()
+    }
+
+    private func noteNearby(_ n: GeminiNearby) {
+        nearby = n
+        if let q = n.quote { lastWords = (q, n.time) }
+        if let o = n.othersLine { lastOthers = (o, n.time) }
+        updateNearbyLine()
+    }
+
+    private func updateNearbyLine() {
+        let now = Date()
+        let fresh = { (e: (text: String, time: Date)?) in e.flatMap { now.timeIntervalSince($0.time) < GeminiNearby.showFor ? $0.text : nil } }
+        let line = fresh(lastWords) ?? fresh(lastOthers)
+        if line != nearbyLine { nearbyLine = line }
+    }
+
     /// A new outside sound must be clearly louder than the background (300–3000 Hz) before it is shown; one already on
     /// screen may stay down to `keepAboveBackground`, so it doesn't flicker. On a real test drive this removed 59 of 60
     /// false alarms from road and engine noise and kept the three real horns. Cabin sounds have their own gate.
@@ -407,7 +458,8 @@ final class SoundEngine: ObservableObject {
 
     /// Adds a live sound or updates the one already showing. `level` is only used for the trend, so it just has to
     /// be measured the same way each time.
-    private func upsertLive(kind: SoundKind, confidence: Double, level: Double, prominence: Double, bearing: Double?, solid: Bool) {
+    private func upsertLive(kind: SoundKind, confidence: Double, level: Double, prominence: Double, bearing: Double?, solid: Bool,
+                            hold: Double = 2.5) {
         if let i = events.firstIndex(where: { $0.isLive && $0.kind == kind }) {
             var ev = events[i]
             let dt = max(ev.age - ev.lastHeard, 0.2)
@@ -416,14 +468,14 @@ final class SoundEngine: ObservableObject {
             ev.trendValue += (-slope * 0.5 - ev.trendValue) * 0.4
             ev.lastLevel = level
             ev.lastHeard = ev.age
-            ev.life = ev.age + 2.5
+            ev.life = max(ev.life, ev.age + hold)
             ev.prominence += (prominence - ev.prominence) * 0.5
             ev.confidence = confidence
             ev.position = livePosition(bearing: bearing, loudness: ev.loudness, previous: ev.position)
             ev.directionSolid = solid
             events[i] = ev
         } else {
-            var ev = SoundEvent(id: makeID(), kind: kind, isLive: true, life: 2.5, seed: Double.random(in: 0..<100))
+            var ev = SoundEvent(id: makeID(), kind: kind, isLive: true, life: hold, seed: Double.random(in: 0..<100))
             ev.prominence = prominence
             ev.confidence = confidence
             ev.lastLevel = level
@@ -491,6 +543,7 @@ final class SoundEngine: ObservableObject {
         }
         trimEvents()
         mirrorTopID = s.alert?.id
+        if let n = s.nearby, n.id != nearby?.id { noteNearby(n.model) }
         let state = MirrorState.showing(source: s.source, mode: s.mode)
         if mirrorState != state { mirrorState = state }
         updateAlert()

@@ -6,6 +6,8 @@ struct AlertPanel: View {
     var compact = false
     /// Shown when there is no alert. Mirror mode says it is still waiting instead of "All clear".
     var emptyTitle = "All clear"
+    /// With no alert: what the sensor box's Gemini heard lately (words said, or other sounds), from GeminiNearby.
+    var nearby: String? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Follows the system text size (Dynamic Type), up to the accessibility sizes.
@@ -48,6 +50,14 @@ struct AlertPanel: View {
                     Text(detail)
                         .font(.system(size: pt(compact ? 17 : 20), weight: .medium))
                         .foregroundStyle(Color(Palette.muted))
+                }
+                if alert == nil, let nearby {
+                    Label(nearby, systemImage: "quote.bubble")
+                        .font(.system(size: pt(compact ? 18 : 21), weight: .medium))
+                        .foregroundStyle(Color(Palette.fg))
+                        .lineLimit(3)
+                        .padding(.top, 6)
+                        .accessibilityLabel("Heard nearby: \(nearby)")
                 }
             }
             .monospacedDigit()

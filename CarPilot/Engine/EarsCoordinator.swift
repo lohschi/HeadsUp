@@ -131,12 +131,17 @@ final class EarsCoordinator: ObservableObject {
 
     /// Hub: called with the fused sounds every time a reading arrives while ears are active.
     var onFused: (([FusedSound]) -> Void)?
+    /// Hub: the sensor box's Gemini answer, with the pod's direction right now (nil when unclear, or when directions
+    /// come from phones) and whether that direction is solid.
+    var onScene: ((EarScene, _ bearing: Double?, _ solid: Bool) -> Void)?
     var onRoleChange: (() -> Void)?
 
     let peers = PeerLink()
     let pod = SensorPodLink()
     private var fusion = Fusion()
     private var lastFakeSiren: TimeInterval = 0
+    private var lastFakeGemini: TimeInterval = 0
+    private var fakeGeminiStep = 0
     private var lastRelay: TimeInterval = 0
     private var readings: [DeviceReading] = []
     private var positions: [String: EarPosition] = [:]
@@ -175,13 +180,18 @@ final class EarsCoordinator: ObservableObject {
 
         peers.onReading = { [weak self] in self?.addEarReading($0) }
         peers.onPod = { [weak self] in self?.addRelayedPod($0) }
+        peers.onScene = { [weak self] in self?.addEarScene($0) }
         peers.onPodCommand = { [weak self] raw in
             guard let self, let cmd = PodCommand(rawValue: raw) else { return }
             self.pod.send(cmd)
         }
         peers.onChange = { [weak self] in
             guard let self else { return }
-            self.connectedCount = self.peers.connectedNames.count
+            let names = self.peers.connectedNames
+            if names.count != self.connectedCount {
+                Self.log(names.isEmpty ? "No ears connected" : "Ears connected: \(names.joined(separator: ", "))")
+            }
+            self.connectedCount = names.count
             self.clockSynced = self.peers.clockSynced
         }
     }
@@ -242,6 +252,20 @@ final class EarsCoordinator: ObservableObject {
         let detections = Dictionary(uniqueKeysWithValues: e.detections.compactMap { k, v in SoundKind(rawValue: k).map { ($0, v) } })
         add(DeviceReading(deviceID: e.deviceID, name: e.name, position: e.position.point, time: e.hubTime,
                           detections: detections, level: e.level, floor: e.floor))
+    }
+
+    /// Gemini heard something on the sensor box. Its direction comes from the pod (the same pod the sensor box
+    /// forwards); Gemini itself can't tell where a sound is.
+    private func addEarScene(_ s: EarScene) {
+        guard role == .hub else { return }
+        var bearing: Double?, solid = false
+        if directionSource != .phones, let p = podLevels, PeerLink.now - p.time < 1.5, let b = p.bearing {
+            bearing = b
+            solid = p.strength >= 0.5
+        }
+        Self.log("Gemini: \(s.sounds.map(\.label).joined(separator: ", "))\(s.transcript.isEmpty ? "" : " · \"\(s.transcript)\"")"
+                 + (bearing.map { " · pod \(Int($0.rounded()))°" } ?? " · no direction"))
+        onScene?(s, bearing, solid)
     }
 
     private func add(_ r: DeviceReading) {
@@ -323,7 +347,10 @@ final class EarsCoordinator: ObservableObject {
     private func addRelayedPod(_ relay: PodRelay) {
         guard role == .hub, let packet = PodPacket(data: relay.packet) else { return }
         lastRelay = PeerLink.now
-        if podStatus.relayedBy != relay.name { podStatus.relayedBy = relay.name }
+        if podStatus.relayedBy != relay.name {
+            podStatus.relayedBy = relay.name
+            Self.log("Sensor pod: data through \(relay.name)")
+        }
         ingestPod(packet, time: relay.hubTime)
     }
 
@@ -419,8 +446,16 @@ final class EarsCoordinator: ObservableObject {
         connectedCount = peers.connectedNames.count
         clockSynced = peers.clockSynced
         fakePhoneSirenTick()
+        if FakeGemini.isEnabled, role == .hub, PeerLink.now - lastFakeGemini >= 3 {
+            lastFakeGemini = PeerLink.now
+            addEarScene(FakeGemini.scene(fakeGeminiStep))
+            fakeGeminiStep += 1
+        }
         if let p = podLevels, PeerLink.now - p.time > 1 { podLevels = nil }
-        if podStatus.relayedBy != nil, PeerLink.now - lastRelay > 2 { podStatus.relayedBy = nil }
+        if podStatus.relayedBy != nil, PeerLink.now - lastRelay > 2 {
+            Self.log("Sensor pod: no data through \(podStatus.relayedBy ?? "") for 2 s")
+            podStatus.relayedBy = nil
+        }
 
         if let start = calibrationStart {
             let progress = (PeerLink.now - start) / Self.calibrationSeconds

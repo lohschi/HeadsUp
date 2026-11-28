@@ -8,8 +8,8 @@ struct EarsMenuItems: View {
     private let ears = SoundEngine.shared.ears
 
     var body: some View {
-        Section("Ears") {
-            Button { ears.showSetup = true } label: { Label("Set up phones and sensor pod…", systemImage: "iphone.radiowaves.left.and.right") }
+        Section {
+            Button { ears.showSetup = true } label: { Label("Sensor box…", systemImage: "dot.radiowaves.left.and.right") }
         }
     }
 }

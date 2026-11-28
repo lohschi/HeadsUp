@@ -10,8 +10,10 @@ struct ContentView: View {
     var body: some View {
         if CarPlayPreview.isEnabled {
             CarPlayPreviewView()  // -carplayPreview: the CarPlay screen on a plain simulator (Tools/demo/mac2.sh)
+                .launchSplash(compact: true)
         } else {
             phone
+                .launchSplash()
         }
     }
 
@@ -44,11 +46,12 @@ struct ContentView: View {
 private struct MapCard: View {
     @EnvironmentObject private var engine: SoundEngine
     @ScaledMetric(relativeTo: .body) private var typeScale: CGFloat = 1
+    @AppStorage(DevTools.key) private var devTools = false
 
     var body: some View {
         ZStack(alignment: .top) {
             SoundMapRepresentable(engine: engine, topInset: 46 * min(typeScale, 1.6))
-            if engine.mode == .mirror && engine.mirrorState == .waiting {
+            if engine.mode == .mirror && engine.mirrorState == .waiting && (devTools || DevTools.isOn) {
                 MirrorWaitingNote().frame(maxHeight: .infinity)
             }
             HStack(alignment: .top) {
@@ -57,6 +60,17 @@ private struct MapCard: View {
                         .font(.system(size: 17 * min(typeScale, 1.6), weight: .bold)).fontWidth(.condensed)
                         .textCase(.uppercase)
                         .kerning(1)
+                        // Hidden: a long press switches the developer tools on or off (DevTools.swift).
+                        .onLongPressGesture(minimumDuration: 1.5) {
+                            DevTools.toggle()
+                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        }
+                    if devTools || DevTools.isOn {
+                        Image(systemName: "wrench.and.screwdriver.fill")
+                            .font(.system(size: 10 * min(typeScale, 1.6)))
+                            .foregroundStyle(Color(Palette.warn))
+                            .accessibilityLabel("Developer tools on")
+                    }
                     StatusPill()
                 }
                 .padding(.horizontal, 10)
@@ -79,6 +93,7 @@ private struct StatusPill: View {
     @ScaledMetric(relativeTo: .caption) private var typeScale: CGFloat = 1
     /// Ears (the sensor box) connected to this display. Watched on its own: the ears object changes 10× a second.
     @State private var earsConnected = 0
+    @AppStorage(DevTools.key) private var devTools = false
 
     var body: some View {
         let (text, color) = status
@@ -102,6 +117,15 @@ private struct StatusPill: View {
     }
 
     private var status: (String, Color) {
+        // For someone using the app there is only "listening": demo sources run in the background unannounced.
+        if !(devTools || DevTools.isOn) {
+            switch engine.mode {
+            case .demo, .replay: return ("Listening", Color(Palette.ok))
+            case .mirror: return engine.mirrorState == .waiting ? ("Connecting…", Color(Palette.warn)) : ("Listening", Color(Palette.ok))
+            case .live:
+                if case .remote = engine.listenerState, engine.ears.useFakePod { return ("Listening · sensor box", Color(Palette.ok)) }
+            }
+        }
         if engine.mode == .demo { return ("Demo drive", Color(Palette.warn)) }
         if engine.mode == .mirror {
             switch engine.mirrorState {
@@ -135,23 +159,14 @@ private struct ControlsMenu: View {
 
     var body: some View {
         Menu {
-            Picker("Source", selection: $engine.mode) {
-                ForEach(SoundEngine.Mode.allCases) { Text($0.title).tag($0) }
-            }
-            if engine.mode != .mirror {
-                Toggle("Guess direction with iPhone mics", isOn: $engine.estimateDirection)
-                Toggle("Share with Macs nearby", isOn: $engine.shareScene)
-            }
-            if engine.mode == .replay {
-                Toggle("Play recorded sound", isOn: $engine.replaySound)
-            }
-            EarsMenuItems()  // phones as ears
+            // Only what a person using HeadsUp needs. Everything technical (sources, test sounds, phones as ears,
+            // the sensor pod, calibration) lives in the Sensor box screen; the developer parts only with DevTools on.
+            EarsMenuItems()
             Section("Display") {
                 Toggle("Larger bubbles", isOn: $largerBubbles)
                 Toggle("High contrast", isOn: $highContrast)
                 Button { onboardingDone = false } label: { Label("Show intro again", systemImage: "questionmark.circle") }
             }
-            if engine.mode != .mirror { testSounds }
         } label: {
             Text("Menu")
                 .font(.system(size: 12 * min(typeScale, 1.8), weight: .semibold))
@@ -164,15 +179,6 @@ private struct ControlsMenu: View {
                 .overlay(Capsule().stroke(Color(Palette.line)))
                 .frame(minWidth: 44, minHeight: 44)  // comfortable tap target
                 .contentShape(Rectangle())
-        }
-    }
-
-    private var testSounds: some View {
-        Section("Test a sound") {
-            ForEach(SoundKind.allCases) { kind in
-                Button { engine.trigger(kind) } label: { Label(kind.label, systemImage: kind.symbol) }
-            }
-            Button { engine.replayScene() } label: { Label("Replay demo scene", systemImage: "play.circle") }
         }
     }
 }

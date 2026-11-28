@@ -18,6 +18,8 @@ enum CarPlayPreview {
 struct CarPlayPreviewView: View {
     @EnvironmentObject private var engine: SoundEngine
     @State private var showTests = false
+    @AppStorage(DevTools.key) private var devTools = false
+    private var showDevControls: Bool { devTools || DevTools.isOn }
 
     var body: some View {
         GeometryReader { geo in
@@ -29,7 +31,7 @@ struct CarPlayPreviewView: View {
                     .frame(width: size.width, height: size.height)
                     .clipShape(RoundedRectangle(cornerRadius: 14 * k, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 14 * k, style: .continuous).stroke(Color.white.opacity(0.18), lineWidth: 1))
-                Text("CarPlay preview · simulated \(Int(CarPlayPreview.screen.width)) × \(Int(CarPlayPreview.screen.height)) screen, same map code as CarPlay")
+                Text(showDevControls ? "CarPlay preview · simulated \(Int(CarPlayPreview.screen.width)) × \(Int(CarPlayPreview.screen.height)) screen, same map code as CarPlay" : "CarPlay")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Color.white.opacity(0.55))
                     .lineLimit(1)
@@ -49,14 +51,16 @@ struct CarPlayPreviewView: View {
                 .frame(width: CarPlayPreview.stripWidth * k)
             ZStack(alignment: .top) {
                 CarMapRepresentable(engine: engine, topInset: 44 * k)
-                HStack {
-                    BarButton(title: engine.mode.carPlayTitle, scale: k) { engine.mode = engine.mode.next }
-                    Spacer()
-                    BarButton(title: "Test", scale: k) { showTests = true }
+                if showDevControls {  // a person using HeadsUp sees just the map (DevTools.swift)
+                    HStack {
+                        BarButton(title: engine.mode.carPlayTitle, scale: k) { engine.mode = engine.mode.next }
+                        Spacer()
+                        BarButton(title: "Test", scale: k) { showTests = true }
+                    }
+                    .padding(.horizontal, 10 * k)
+                    .padding(.top, 8 * k)
                 }
-                .padding(.horizontal, 10 * k)
-                .padding(.top, 8 * k)
-                if engine.mode == .mirror && engine.mirrorState == .waiting {
+                if engine.mode == .mirror && engine.mirrorState == .waiting && showDevControls {
                     MirrorWaitingNote().scaleEffect(min(1, k * 1.1)).frame(maxHeight: .infinity)
                 }
                 if showTests {

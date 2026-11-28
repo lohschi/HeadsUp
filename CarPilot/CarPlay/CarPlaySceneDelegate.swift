@@ -45,6 +45,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 self?.explainMicrophone(mode: mode, state: state)
             }
             .store(in: &cancellables)
+        // Developer tools switched on or off on the iPhone: show or hide the buttons.
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: RunLoop.main)
+            .map { _ in DevTools.isOn }
+            .removeDuplicates()
+            .sink { [weak self] _ in self?.refreshButtons() }
+            .store(in: &cancellables)
     }
 
     func templateApplicationScene(_ scene: CPTemplateApplicationScene, didDisconnectInterfaceController interfaceController: CPInterfaceController,
@@ -57,8 +64,14 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     // MARK: Buttons
 
+    /// Only with developer tools on (DevTools.swift): someone using HeadsUp sees just the map.
     private func refreshButtons(mode: SoundEngine.Mode? = nil) {
         guard let mapTemplate else { return }
+        guard DevTools.isOn else {
+            mapTemplate.leadingNavigationBarButtons = []
+            mapTemplate.trailingNavigationBarButtons = []
+            return
+        }
         let mode = mode ?? engine.mode
         let modeButton = CPBarButton(title: mode.carPlayTitle) { [weak self] _ in
             guard let self else { return }
@@ -104,7 +117,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let message: String
         switch state {
         case .needsPermission: message = "Allow microphone access on your iPhone so HeadsUp can hear sounds around you."
-        case .denied: message = "Microphone access is off. Turn it on for HeadsUp in Settings on your iPhone, or switch to Demo."
+        case .denied: message = "Microphone access is off. Turn it on for HeadsUp in Settings on your iPhone."
         default: return
         }
         toldAboutMicrophone = true
@@ -155,5 +168,11 @@ final class CarMapViewController: UIViewController {
         map.showsWords = true  // a one-word label next to each icon: CarPlay has no alert panel
         map.lookAhead = 45
         view = map
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        // CarPlay's window doesn't reliably call viewDidAppear, so start the splash as soon as the map view exists.
+        UIKitLaunchSplash.show(over: self)  // like any app opening on CarPlay
     }
 }

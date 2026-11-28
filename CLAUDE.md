@@ -48,6 +48,7 @@ Full runbook, start order, fallbacks: `docs/demo-setup.md`. Data format between 
 - Colour says how serious it is, the icon says what it is. Critical sounds pulse at 1.5 Hz (below the 3 Hz photosensitivity limit). All motion stops with Reduce Motion. Text follows Dynamic Type up to the largest accessibility sizes; **Larger bubbles** and **High contrast** stay in the menu.
 - Behind the car, only an approaching siren or a horn becomes the big alert (`SoundEngine.updateAlert`).
 - A new outside sound must be ≥ 8 dB above the background on the **iPhone microphone** before it shows (`SoundEngine.showAboveBackground`, tuned on a real drive). Keep `FusedSound.prominence` coming from the iPhone mic so this gate keeps working.
+- **The app looks like the real product.** Source switch (Live / Demo drive / Recorded drive / Mirror), test sounds, the demo scene and the CarPlay Demo/Test buttons sit behind **developer tools** (`Phone/DevTools.swift`): off by default, the status then says "Listening" even while a demo source runs. Switch on with a 1.5 s long press on the HeadsUp name, or launch with `-devTools`; the controls are then in the main menu's **Sensor box…** sheet. The app opens with a short start screen on iPhone and CarPlay (`Phone/LaunchSplash.swift`).
 - Only numbers and labels ever leave a device (ears, pod, scene relay). Never audio. (Exception: HeadsUpMac may send a 3.5 s clip to Gemini for candidates; see `README-mac.md`.)
 
 ## 4. How it fits together
@@ -114,7 +115,7 @@ See `Hardware/README.md` and `docs/sensor-pod-ble.md`. Key facts:
 - Docs are plain, short English sentences, no marketing tone. Hardware Python tools and the older sketches are in German; keep each file's language.
 
 ### Running things
-- **iPhone simulator:** starts in Demo drive. Test the pod chain without hardware: launch with `-fakeSensorPod -fakePodSiren -mode live` (or the DEBUG toggles in Ears setup). Add `-source` to share the scene with Macs. The demo display: `-display`. Sensor box with two simulators: one with `-ears.role ear -fakeSensorPod -fakePodSiren`, the other with `-display`.
+- **iPhone simulator:** starts in Demo drive. Test the pod chain without hardware: launch with `-fakeSensorPod -fakePodSiren -mode live` (or the toggles under Developer tools in the Sensor box sheet). Add `-source` to share the scene with Macs. The demo display: `-display`. Sensor box with two simulators: one with `-ears.role ear -fakeSensorPod -fakePodSiren`, the other with `-display`.
 - **CarPlay:** the CarPlay simulator doesn't work on current runtimes (see README). Use the CarPlay preview (`-carplayPreview`) instead; don't spend time on the real CarPlay simulator.
 - **Mac 1 / Mac 2:** `Tools/demo/mac1.sh [--fake-scene] [--windowed]`, `Tools/demo/mac2.sh [--fake] [--mirror-iphone] [--no-build] [--stop]` (`--fake`: no sensor box needed; `--mirror-iphone`: old layout with the real iPhone as display). HeadsUpMac `--snapshot <png>` renders the view without Screen Recording permission.
 - **Pod:** `arduino-cli` ships inside the Arduino IDE (`/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli`), ESP32 core 3.3.11 installed. FQBN `esp32:esp32:esp32s3:CDCOnBoot=cdc` (native USB port, `/dev/cu.usbmodem*`).

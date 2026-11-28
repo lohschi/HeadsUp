@@ -42,7 +42,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for i in 0..<4 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4 * Double(i)) { self.model.showTestAlert() } }
         }
         let args = CommandLine.arguments
-        // --surround: open the surround view at launch, full screen (the office Mac). --windowed keeps it a window.
+        // --iphone-overlay: Mac 1 of the demo. The iPhone's sounds as edge lights over the whole screen, plus the small
+        // surround view in the bottom-right corner (not with --no-mini). Also switchable in the menu bar.
+        let iphoneOverlayAtLaunch = args.contains("--iphone-overlay")
+        SceneDisplay.shared.configure(receiver: sceneReceiver, forceOn: iphoneOverlayAtLaunch, noMini: args.contains("--no-mini"))
+        // --surround: open the big surround window at launch, full screen. --windowed keeps it a window.
         let surroundAtLaunch = args.contains("--surround")
         if surroundAtLaunch { showSurround(fullScreen: !args.contains("--windowed")) }
         if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
@@ -50,8 +54,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // --snapshot-delay <seconds> (default 4.5): for sounds that take a while to be recognised.
             let delay = args.firstIndex(of: "--snapshot-delay").flatMap { $0 + 1 < args.count ? Double(args[$0 + 1]) : nil } ?? 4.5
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                // With --surround the snapshot shows the surround view, otherwise the overlay.
-                if surroundAtLaunch { self.surround.snapshot(to: url) } else { self.overlay?.snapshot(to: url) }
+                // With --surround the snapshot shows the surround window, with --iphone-overlay the edge lights (and the
+                // corner view next to it, as <path>-mini.png), otherwise the desk overlay.
+                if surroundAtLaunch {
+                    self.surround.snapshot(to: url)
+                } else if iphoneOverlayAtLaunch {
+                    SceneDisplay.shared.snapshot(to: url)
+                } else {
+                    self.overlay?.snapshot(to: url)
+                }
             }
         }
     }

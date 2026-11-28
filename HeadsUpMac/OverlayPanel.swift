@@ -116,7 +116,7 @@ struct OverlayView: View {
                         .position(p)
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.85)))
                 }
-                if model.alerts.isEmpty && model.showListeningDot {
+                if model.alerts.isEmpty && model.showListeningDot && !model.micOff {
                     ListeningDot().position(x: area.maxX - 10, y: area.minY + 4)
                 }
             }

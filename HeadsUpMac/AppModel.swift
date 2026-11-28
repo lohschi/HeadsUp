@@ -229,12 +229,16 @@ final class AppModel: ObservableObject {
             return
         }
         guard micPermission == .authorized else { return }
-        if paused {
+        if paused || micOff {
             listener.stop()
             return
         }
         listener.start(deviceUID: deviceUID.isEmpty ? nil : deviceUID, geometry: arrayGeometry)
     }
+
+    /// --no-mic: this Mac doesn't listen at all (the demo's Mac 1 only shows what the sensor box hears, through the
+    /// iPhone overlay); its own pop-ups and the listening dot stay off.
+    let micOff = CommandLine.arguments.contains("--no-mic")
 
     /// --no-ear-hub: don't offer this Mac as a hub for iPhone ears. The demo's Mac 1 uses it, so the sensor box
     /// (an iPhone in Ear mode) joins the display on Mac 2 and not this Mac.

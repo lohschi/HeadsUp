@@ -66,11 +66,7 @@ struct MenuContent: View {
             Divider()
             statusLines
             Divider()
-            Button {
-                AppDelegate.shared?.showSurround()
-            } label: {
-                Label("Surround view: what the iPhone hears around it", systemImage: "dot.radiowaves.left.and.right")
-            }
+            IPhoneSceneMenuSection()
             HStack {
                 Button("Test alert") { model.showTestAlert() }
                 Button("Clear") { model.clearAlerts() }.disabled(model.alerts.isEmpty)
@@ -345,5 +341,66 @@ private struct GeminiSettings: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Menu bar: what the iPhone setup (the sensor box, through the HeadsUp display) hears, shown on this Mac.
+struct IPhoneSceneMenuSection: View {
+    @ObservedObject private var display = SceneDisplay.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("iPhone sensor box").font(.headline)
+            Toggle("Sounds at the screen edge", isOn: $display.edgeLights)
+            Toggle("Small surround view (bottom right)", isOn: $display.mini)
+            if let receiver = display.receiver {
+                SourcePicker(receiver: receiver)
+                ReceiverStatusLine(receiver: receiver)
+            }
+            Button {
+                AppDelegate.shared?.showSurround()
+            } label: {
+                Label("Large surround view…", systemImage: "dot.radiowaves.left.and.right")
+            }
+        }
+    }
+}
+
+/// Which HeadsUp display to show when several are nearby (for example a friend's simulator on the same Wi-Fi).
+private struct SourcePicker: View {
+    @ObservedObject var receiver: SceneReceiver
+
+    var body: some View {
+        Picker("Display", selection: Binding(get: { receiver.preferredSource ?? "" },
+                                             set: { receiver.preferredSource = $0.isEmpty ? nil : $0 })) {
+            Text("Automatic").tag("")
+            ForEach(names, id: \.self) { name in
+                Text(receiver.availableSources.contains(name) ? name : "\(name) (not found)").tag(name)
+            }
+        }
+        .disabled(receiver.isFake)
+    }
+
+    private var names: [String] {
+        var all = receiver.availableSources
+        if let p = receiver.preferredSource, !all.contains(p) { all.append(p) }
+        return all
+    }
+}
+
+private struct ReceiverStatusLine: View {
+    @ObservedObject var receiver: SceneReceiver
+
+    var body: some View {
+        Text(text).font(.caption).foregroundStyle(.secondary)
+    }
+
+    private var text: String {
+        switch receiver.status {
+        case .searching: return receiver.preferredSource.map { "Waiting for \($0)…" } ?? "Searching for the iPhone display…"
+        case .connecting(let name): return "Connecting to \(name)…"
+        case .connected(let name): return "Connected to \(name)"
+        case .fake: return "Fake scene (--fake-scene)"
+        }
     }
 }

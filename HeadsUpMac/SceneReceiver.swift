@@ -195,7 +195,24 @@ final class SceneReceiver: NSObject, ObservableObject {
     private let peerID = MCPeerID(displayName: "\(Host.current().localizedName ?? "Mac") surround")
     private var session: MCSession?
     private var browser: MCNearbyServiceBrowser?
-    private var sources: [MCPeerID: Bool] = [:]
+    private var sources: [MCPeerID: Bool] = [:] {
+        didSet {
+            let names = Array(Set(sources.keys.map { Self.shortName($0.displayName) })).sorted()
+            if names != availableSources { availableSources = names }
+        }
+    }
+    /// Displays (scene sources) nearby, by short name, for the menu.
+    @Published private(set) var availableSources: [String] = []
+    /// The display to show, by short name ("iPhone 17", "HeadsUp iPhone"). Nil: automatic (a real iPhone before a
+    /// simulator, then by name). With a choice, only that display is joined; if it isn't there, the Mac waits for it.
+    /// Remembered; `--source <name>` sets it for one launch.
+    @Published var preferredSource: String? {
+        didSet {
+            guard preferredSource != oldValue else { return }
+            if !isFake { UserDefaults.standard.set(preferredSource, forKey: "scene.preferredSource") }
+            switchSource()
+        }
+    }
     private var invitedAt: [MCPeerID: Date] = [:]
     private var lastSeq: Int?
     private var timer: Timer?
@@ -208,6 +225,12 @@ final class SceneReceiver: NSObject, ObservableObject {
 
     init(fake: Bool) {
         isFake = fake
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--source"), i + 1 < args.count {
+            preferredSource = args[i + 1]
+        } else {
+            preferredSource = UserDefaults.standard.string(forKey: "scene.preferredSource")
+        }
         super.init()
     }
 
@@ -317,10 +340,33 @@ final class SceneReceiver: NSObject, ObservableObject {
         }
     }
 
+    /// The display choice changed: leave the current one and join the chosen one.
+    private func switchSource() {
+        guard running, !isFake else { return }
+        // Already on the chosen display (or automatic and connected): nothing to do.
+        if let current = session?.connectedPeers.first,
+           preferredSource == nil || Self.shortName(current.displayName) == preferredSource { return }
+        session?.disconnect()
+        let fresh = MCSession(peer: peerID, securityIdentity: nil, encryptionPreference: .required)
+        fresh.delegate = self
+        session = fresh
+        invitedAt = [:]
+        lastSeq = nil
+        latest = nil
+        tracks = [:]
+        status = .searching
+        AppModel.log("surround: display choice: \(preferredSource ?? "automatic")")
+        inviteBestSource()
+    }
+
     private func inviteBestSource() {
         guard let session, let browser, session.connectedPeers.isEmpty else { return }
         let now = Date()
-        let candidates = sources.filter { now.timeIntervalSince(invitedAt[$0.key] ?? .distantPast) > 8 }
+        var candidates = sources.filter { now.timeIntervalSince(invitedAt[$0.key] ?? .distantPast) > 8 }
+        if let preferredSource {
+            candidates = candidates.filter { Self.shortName($0.key.displayName) == preferredSource }
+            if candidates.isEmpty, status == .searching || sources.isEmpty { return }
+        }
         // A real iPhone before a simulator.
         guard let best = candidates.min(by: { ($0.value ? 1 : 0, $0.key.displayName) < ($1.value ? 1 : 0, $1.key.displayName) })?.key
         else { return }

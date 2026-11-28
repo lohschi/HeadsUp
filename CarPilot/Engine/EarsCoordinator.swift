@@ -14,12 +14,24 @@ struct EarStatus: Identifiable, Equatable {
     let heard: [SoundKind]
 }
 
-/// The direction the phones currently agree on, for the debug overlay.
+/// The direction the phones (or the sensor pod) currently agree on, for the debug overlay.
 struct FusedArrow: Equatable {
     let bearing: Double?
     let strength: Double
     let devices: Int
     let isSolid: Bool
+    var origin: DirectionOrigin = .phones
+}
+
+/// What the sensor pod reports about itself, for the setup screen.
+struct PodStatus: Equatable {
+    var link: SensorPodLink.State = .off
+    var calibrating = false
+    var calibrated = false
+    var calibrationFailed = false
+    var clipping = false
+    /// Gaps in the packet sequence since connecting.
+    var lostPackets = 0
 }
 
 enum CalibrationState: Equatable {
@@ -36,7 +48,9 @@ struct LocalEarStatus: Equatable {
 }
 
 /// Runs the "phones as ears" feature: this phone's role, the connection to the other phones, the readings
-/// from all of them, the fused direction, and calibration. Everything here runs on the main queue.
+/// from all of them, the fused direction, and calibration. Also the sensor pod (SensorPodLink): its three
+/// sensors become readings `pod-left`, `pod-right`, `pod-rear`, and while it sends, the direction comes from it.
+/// Everything here runs on the main queue.
 final class EarsCoordinator: ObservableObject {
     @Published var role: DeviceRole {
         didSet {
@@ -46,6 +60,7 @@ final class EarsCoordinator: ObservableObject {
             readings = []
             calibration = .idle
             peers.start(role: role)
+            updatePodLink()
             onRoleChange?()
         }
     }
@@ -67,12 +82,43 @@ final class EarsCoordinator: ObservableObject {
     @Published private(set) var clockSynced = false
     @Published private(set) var local = LocalEarStatus()
 
+    // MARK: Sensor pod
+    /// Where directions come from: phones, the sensor pod, or the pod while it's connected.
+    @Published var directionSource: DirectionSource {
+        didSet {
+            guard directionSource != oldValue else { return }
+            UserDefaults.standard.set(directionSource.rawValue, forKey: "ears.directionSource")
+            fusion.source = directionSource
+            updatePodLink()
+        }
+    }
+    /// The pod's live values: the latest 100 ms levels, and the direction from the last second. Nil while the pod
+    /// isn't sending. Read by the relay to the Macs.
+    @Published private(set) var podLevels: PodLevels?
+    @Published private(set) var podStatus = PodStatus()
+    /// Simulated pod (CoreBluetooth doesn't run in the simulator). Launch argument `-fakeSensorPod`.
+    @Published var useFakePod: Bool {
+        didSet {
+            UserDefaults.standard.set(useFakePod, forKey: "ears.fakePod")
+            pod.useFake = useFakePod
+            updatePodLink()
+        }
+    }
+    @Published var fakePodSound: FakeSensorPod.Sound = .circling {
+        didSet { pod.fakeSound = fakePodSound }
+    }
+    /// Pretends this phone's classifier hears a siren (simulator only, so the pod can be tried without a real siren).
+    /// Launch argument `-fakePodSiren`. Needs Live microphone, like real sounds.
+    @Published var fakePhoneSiren: Bool
+
     /// Hub: called with the fused sounds every time a reading arrives while ears are active.
     var onFused: (([FusedSound]) -> Void)?
     var onRoleChange: (() -> Void)?
 
     let peers = PeerLink()
+    let pod = SensorPodLink()
     private var fusion = Fusion()
+    private var lastFakeSiren: TimeInterval = 0
     private var readings: [DeviceReading] = []
     private var positions: [String: EarPosition] = [:]
     private var names: [String: String] = [:]
@@ -90,7 +136,16 @@ final class EarsCoordinator: ObservableObject {
         self.role = role
         position = defaults.string(forKey: "ears.position").flatMap(EarPosition.init(rawValue:)) ?? (role == .hub ? .center : .rear)
         showOverlay = defaults.bool(forKey: "ears.overlay")
-        fusion.offsets = defaults.dictionary(forKey: Self.offsetsKey) as? [String: Double] ?? [:]
+        let source = defaults.string(forKey: "ears.directionSource").flatMap(DirectionSource.init(rawValue:)) ?? .automatic
+        directionSource = source
+        let args = ProcessInfo.processInfo.arguments
+        useFakePod = args.contains("-fakeSensorPod") || defaults.bool(forKey: "ears.fakePod")
+        fakePhoneSiren = args.contains("-fakePodSiren")
+        fusion.offsets = (defaults.dictionary(forKey: Self.offsetsKey) as? [String: Double] ?? [:]).filter { !PodLayout.isPod($0.key) }
+        fusion.source = source
+        pod.useFake = useFakePod
+        pod.onPacket = { [weak self] in self?.addPodPacket($0) }
+        pod.onStateChange = { [weak self] in self?.podStatus.link = $0 }
 
         peers.onReading = { [weak self] in self?.addEarReading($0) }
         peers.onChange = { [weak self] in
@@ -104,16 +159,22 @@ final class EarsCoordinator: ObservableObject {
         guard !started else { return }
         started = true
         peers.start(role: role)
+        updatePodLink()
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.refresh() }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
 
-    /// Hub: at least one ear sent a usable reading in the last two seconds.
+    /// Hub: at least one ear sent a usable reading in the last two seconds, or the sensor pod is the direction
+    /// source and sending. SoundEngine then routes this phone's own reading into the fusion.
     var hasActiveEars: Bool {
         let now = PeerLink.now
-        return readings.contains { $0.deviceID != DeviceIdentity.id && Self.isFresh($0.time, now: now, within: 2) }
+        if fusion.usesPod(readings, now: now) { return true }
+        return readings.contains { $0.deviceID != DeviceIdentity.id && !PodLayout.isPod($0.deviceID) && Self.isFresh($0.time, now: now, within: 2) }
     }
+
+    /// Hub: the sensor pod is connected and sending.
+    var podIsActive: Bool { fusion.podLevels(readings, now: PeerLink.now) != nil }
 
     // MARK: Readings
 
@@ -130,6 +191,8 @@ final class EarsCoordinator: ObservableObject {
                                   detections: Dictionary(uniqueKeysWithValues: r.detections.map { ($0.key.rawValue, $0.value) }),
                                   level: r.level, floor: r.noiseFloor))
         case .hub:
+            // The simulated siren stands in for this phone's microphone; see fakePhoneSirenTick.
+            guard !fakePhoneSiren else { return }
             add(DeviceReading(deviceID: DeviceIdentity.id, name: "This phone", position: position.point, time: PeerLink.now,
                               detections: r.detections, level: r.level, floor: r.noiseFloor))
         }
@@ -148,9 +211,13 @@ final class EarsCoordinator: ObservableObject {
         let now = PeerLink.now
         readings.append(r)
         readings.removeAll { !Self.isFresh($0.time, now: now, within: 3) }
-        if calibrationStart != nil { calibrationSamples[r.deviceID, default: []].append(max(0, r.level - r.floor)) }
+        // The pod calibrates itself (calibratePod); phone calibration is only for phones.
+        let isPod = PodLayout.isPod(r.deviceID)
+        if calibrationStart != nil && !isPod { calibrationSamples[r.deviceID, default: []].append(max(0, r.level - r.floor)) }
 
-        guard hasActiveEars else { return }
+        // Pod packets arrive 10 times a second, phone readings twice. Fuse when a phone says what it hears; the
+        // direction then uses the pod's last second.
+        guard !isPod, hasActiveEars else { return }
         let fused = fusion.fuse(readings, now: now)
         onFused?(fused)
     }
@@ -158,6 +225,46 @@ final class EarsCoordinator: ObservableObject {
     private static func isFresh(_ time: TimeInterval, now: TimeInterval, within seconds: TimeInterval) -> Bool {
         let age = now - time
         return age >= -0.25 && age <= seconds
+    }
+
+    // MARK: Sensor pod
+
+    /// Bluetooth runs only on the hub, and only when the pod may be used.
+    private func updatePodLink() {
+        if started && role == .hub && directionSource != .phones { pod.start() } else { pod.stop() }
+    }
+
+    private func addPodPacket(_ packet: PodPacket) {
+        guard role == .hub else { return }
+        let now = PeerLink.now
+        for r in packet.readings(time: now) { add(r) }
+        podStatus.calibrating = packet.flags.contains(.calibrating)
+        podStatus.calibrated = packet.flags.contains(.calibrated)
+        podStatus.calibrationFailed = packet.flags.contains(.calibrationFailed)
+        podStatus.clipping = packet.flags.contains(.clipping)
+        podStatus.lostPackets = pod.lostPackets
+
+        let levels = fusion.podLevels(readings, now: now)
+        let (dir, strength) = levels.map { Fusion.podDirection($0, minimumStrength: fusion.podMinimumStrength) } ?? (nil, 0)
+        podLevels = PodLevels(left: packet.prominence[PodSensor.left.rawValue], right: packet.prominence[PodSensor.right.rawValue],
+                              rear: packet.prominence[PodSensor.rear.rawValue],
+                              bearing: dir.map { (atan2($0.x, $0.y) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360) },
+                              strength: strength, time: now)
+    }
+
+    /// Asks the pod to calibrate: play a steady sound from the middle of the setup for 5 s.
+    @discardableResult
+    func calibratePod() -> Bool { pod.send(.calibrate) }
+
+    @discardableResult
+    func resetPodCalibration() -> Bool { pod.send(.resetCalibration) }
+
+    /// Simulator: a siren on this phone twice a second, as if the classifier heard it.
+    private func fakePhoneSirenTick() {
+        guard fakePhoneSiren, role == .hub, PeerLink.now - lastFakeSiren >= 0.5 else { return }
+        lastFakeSiren = PeerLink.now
+        add(DeviceReading(deviceID: DeviceIdentity.id, name: "This phone", position: position.point, time: PeerLink.now,
+                          detections: [.siren: 0.85], level: -28, floor: -48))
     }
 
     // MARK: Calibration
@@ -196,6 +303,8 @@ final class EarsCoordinator: ObservableObject {
     private func refresh() {
         connectedCount = peers.connectedNames.count
         clockSynced = peers.clockSynced
+        fakePhoneSirenTick()
+        if let p = podLevels, PeerLink.now - p.time > 1 { podLevels = nil }
 
         if let start = calibrationStart {
             let progress = (PeerLink.now - start) / Self.calibrationSeconds
@@ -222,11 +331,9 @@ final class EarsCoordinator: ObservableObject {
         }
         if next != statuses { statuses = next }
 
-        let recent = fusion.recent(readings, now: now)
-        let (dir, strength) = fusion.direction(recent)
-        let bearing = dir.map { (atan2($0.x, $0.y) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360) }
-        let nextArrow = recent.count >= 2
-            ? FusedArrow(bearing: bearing, strength: strength, devices: recent.count, isSolid: dir != nil && recent.count >= 3 && strength >= 0.3)
+        let est = fusion.estimate(readings, now: now)
+        let nextArrow = est.devices >= 2
+            ? FusedArrow(bearing: est.bearing, strength: est.strength, devices: est.devices, isSolid: est.isSolid, origin: est.origin)
             : nil
         if nextArrow != arrow { arrow = nextArrow }
     }

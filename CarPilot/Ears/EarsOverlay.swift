@@ -19,6 +19,12 @@ struct EarsOverlay: View {
     }
 
     private var caption: String {
+        if let arrow = ears.arrow, arrow.origin == .pod {
+            let p = ears.podLevels
+            let levels = p.map { "L \(Int($0.left.rounded())) R \(Int($0.right.rounded())) B \(Int($0.rear.rounded())) dB" } ?? ""
+            guard let bearing = arrow.bearing else { return "Pod · no clear direction\n\(levels)" }
+            return "Pod · \(Direction.sector(bearing)) \(Int(bearing.rounded()))°\(arrow.isSolid ? "" : " (weak)")\n\(levels)"
+        }
         let active = ears.statuses.filter(\.isActive).count
         guard let arrow = ears.arrow else { return "\(active) phone\(active == 1 ? "" : "s") listening" }
         guard let bearing = arrow.bearing else { return "\(arrow.devices) phones · no clear direction" }
@@ -45,6 +51,20 @@ struct EarsOverlay: View {
             ctx.fill(Path(ellipseIn: CGRect(x: tip.x - 6, y: tip.y - 6, width: 12, height: 12)), with: .color(color))
         }
 
+        // The sensor pod, drawn three times its real size around the arrow's start so its sensors are visible.
+        if let p = ears.podLevels {
+            let values: [PodSensor: Double] = [.left: p.left, .right: p.right, .rear: p.rear]
+            for s in PodSensor.allCases {
+                let c = CGPoint(x: centre.x + s.offset.x * 3 * sx, y: centre.y - s.offset.y * 3 * sy)
+                let level = min(1, max(0, values[s] ?? 0) / 30)
+                let ring = 5 + 12 * level
+                ctx.fill(Path(ellipseIn: CGRect(x: c.x - ring, y: c.y - ring, width: 2 * ring, height: 2 * ring)),
+                         with: .color(Color(Palette.accent).opacity(0.3)))
+                ctx.fill(Path(roundedRect: CGRect(x: c.x - 4, y: c.y - 4, width: 8, height: 8), cornerRadius: 2),
+                         with: .color(Color(Palette.fg)))
+            }
+        }
+
         for s in ears.statuses {
             let c = pt(s.position.point)
             let level = min(1, s.prominence / 30)
@@ -61,36 +81,48 @@ struct EarsOverlay: View {
 }
 
 /// Menu entries for the phones-as-ears feature, placed in the main menu.
+///
+/// Not observed on purpose: the coordinator publishes the sensor pod's levels 10 times a second, and a SwiftUI menu
+/// whose content keeps changing doesn't open. The menu content is rebuilt every time it opens anyway.
 struct EarsMenuItems: View {
-    @ObservedObject var ears = SoundEngine.shared.ears
+    private let ears = SoundEngine.shared.ears
 
     var body: some View {
-        Section("Phones as ears") {
-            Button { ears.showSetup = true } label: { Label("Set up phones…", systemImage: "iphone.radiowaves.left.and.right") }
+        Section("Ears") {
+            Button { ears.showSetup = true } label: { Label("Set up phones and sensor pod…", systemImage: "iphone.radiowaves.left.and.right") }
             if ears.role == .hub {
-                Toggle("Show phones on the map", isOn: $ears.showOverlay)
+                Toggle("Show ears on the map", isOn: Binding(get: { ears.showOverlay }, set: { ears.showOverlay = $0 }))
             }
         }
     }
 }
 
 /// Adds the ears setup sheet, the ear's full-screen status and the demo overlay to the main screen.
+///
+/// Subscribes only to the three values it needs instead of observing the whole coordinator, which publishes the
+/// sensor pod's levels 10 times a second: re-evaluating this modifier that often keeps the main menu from opening.
 struct EarsOverlays: ViewModifier {
-    @ObservedObject var ears = SoundEngine.shared.ears
+    private let ears = SoundEngine.shared.ears
+    @State private var role = SoundEngine.shared.ears.role
+    @State private var showOverlay = SoundEngine.shared.ears.showOverlay
+    @State private var showSetup = false
 
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .topLeading) {
-                if ears.role == .hub && ears.showOverlay {
+                if role == .hub && showOverlay {
                     EarsOverlay(ears: ears).padding(.top, 72).padding(.leading, 28)
                 }
             }
             .overlay {
-                if ears.role == .ear { EarStatusView(ears: ears) }
+                if role == .ear { EarStatusView(ears: ears) }
             }
-            .sheet(isPresented: $ears.showSetup) {
+            .sheet(isPresented: Binding(get: { showSetup }, set: { ears.showSetup = $0 })) {
                 EarsSetupView(ears: ears).environmentObject(SoundEngine.shared)
             }
+            .onReceive(ears.$role.removeDuplicates()) { role = $0 }
+            .onReceive(ears.$showOverlay.removeDuplicates()) { showOverlay = $0 }
+            .onReceive(ears.$showSetup.removeDuplicates()) { showSetup = $0 }
     }
 }
 

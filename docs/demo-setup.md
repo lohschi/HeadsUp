@@ -29,7 +29,7 @@ The **sensor box** sits in the middle of the setup and listens: today it is the 
 
 Both Macs need this repo on `main` and Xcode; Mac 2 also needs the iOS and watchOS simulators (Xcode › Settings › Components). The CarPlay simulator is **not** needed: the CarPlay preview runs on a plain iPhone simulator.
 
-Install **HeadsUp Sensor** on the iPhone 12 from Xcode: scheme `HeadsUpSensor`, device iPhone 12, your team, Run. It needs no special entitlements, so it also signs with a free personal team. Its console prints one line per sound (`[Sensor …] Siren 85 % · 18 dB above background · 270° Left (pod, solid) · pod L 14 R 3 Rear 8 dB`). Only one HeadsUp display should run nearby: an ear joins the first display it finds.
+Install **HeadsUp Sensor** on the iPhone 12 from Xcode: scheme `HeadsUpSensor`, device iPhone 12, your team, Run. It needs no special entitlements, so it also signs with a free personal team. Its console prints one line per sound (`[Sensor …] Siren 85 % · 18 dB above background · 270° Left (pod, solid) · pod L 14 R 3 Rear 8 dB`). The sensor sends to every HeadsUp display nearby (its screen lists them), so a second display on the same Wi-Fi (for example a friend's simulator) gets the sounds too; Mac 1 still shows one display's scene.
 
 ## The day before
 
@@ -56,7 +56,7 @@ Install **HeadsUp Sensor** on the iPhone 12 from Xcode: scheme `HeadsUpSensor`, 
 | --- | --- |
 | "HeadsUp iPhone" stays on "Waiting for sensor box" | Is HeadsUp Sensor open on the iPhone 12, screen on? Same Wi-Fi as Mac 2? Then reopen it. |
 | iPhone 12 says "No display connected" | Same checks; then `Tools/demo/mac2.sh --no-build` on Mac 2. |
-| iPhone 12 sends to the wrong display | It joins the first HeadsUp display it finds. Close HeadsUp on other iPhones and simulators nearby, then reopen HeadsUp Sensor. |
+| Mac 2's display isn't in the sensor's list | Same Wi-Fi? Reopen HeadsUp Sensor; it sends to every display it finds. |
 | iPhone 12 shows "Sensor pod: looking for the pod…" | Pod powered? Bluetooth allowed for HeadsUp Sensor? Press RESET on the ESP32. |
 | Sounds show but always "around you" (no direction) | The pod isn't reaching the display: check the pod line on the iPhone 12. |
 | Mac 1 says "Searching for the iPhone…" | `Tools/demo/mac1.sh --no-build`; Mac 1 must be on the same Wi-Fi as Mac 2. |

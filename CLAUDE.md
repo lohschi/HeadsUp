@@ -10,7 +10,9 @@ Frozen (no edits, no renames, no moves, no reformatting):
 - `HeadsUpSensor/**`: the HeadsUp Sensor app (microphone + Apple's classifier, live captions, Gemini scene, driving detector, pod link, UI), and its target and build settings in `project.pbxproj`.
 - `Hardware/**`: the ESP32 pod firmware (`Hardware/sensorpod/sensorpod.ino`) and the Python tools; `docs/sensor-pod-ble.md` (the BLE protocol).
 - The files from `CarPilot/` that the sensor app compiles in (they're shared, so editing them changes the sensor too): `CarPilot/Engine/ChimeClassifier.swift`, `EarRole.swift`, `Fusion.swift`, `KeywordSpotter.swift`, `LiveListener.swift`, `PeerLink.swift`, `SensorPodLevels.swift`, `SensorPodLink.swift`, `CarPilot/Model/SoundEvent.swift`, `SoundKind.swift`.
-- What the sensor sends and expects, so the display keeps understanding it: `EarReading`, `PodRelay`, `PodCommand`, the 20-byte BLE packet, the Multipeer service `headsup-ears` with roles `hub` / `ear` and `kind: display`, and the ear's one-display rule.
+- What the sensor sends and expects, so the display keeps understanding it: `EarReading`, `PodRelay`, `PodCommand`, the 20-byte BLE packet, the Multipeer service `headsup-ears` with roles `hub` / `ear` and `kind: display`, and the ear sending to **every** display nearby (one session and clock per display).
+
+One exception was made after the freeze, on the owner's request (2026-11-28): the sensor now sends to **all** HeadsUp displays it finds instead of only the first one (it had joined a friend's display on the same Wi-Fi instead of Mac 2's). Changed: the ear side of `PeerLink.swift` and the display list in `HeadsUpSensor/`. That state is frozen again.
 
 Open for changes (Mac 1 and Mac 2):
 - **Mac 1:** `HeadsUpMac/**` (surround view `SurroundView.swift`, `SceneReceiver.swift`, the rest of the Mac app), `Tools/demo/mac1.sh`.
@@ -77,7 +79,7 @@ Full runbook, start order, fallbacks: `docs/demo-setup.md`. Data format between 
 | Listening | `Engine/LiveListener.swift` | Mic, classifier (~2 results/s over 1 s windows), level and noise floor (300–3000 Hz) |
 | Direction | `Engine/Fusion.swift`, `Engine/EarsCoordinator.swift`, `Engine/EarRole.swift` | Combines readings. With the pod: direction **only** from the pod; kinds, confidence and prominence **only** from phones |
 | Sensor pod | `Engine/SensorPodLink.swift` (CoreBluetooth + fake pod), `Engine/SensorPodLevels.swift` (packet, layout, `PodLevels`, `DirectionSource`) | Scan/connect/subscribe/reconnect; each packet → readings `pod-left`, `pod-right`, `pod-rear` |
-| Phones as ears / sensor box | `Engine/PeerLink.swift` | MultipeerConnectivity, service `headsup-ears`, hub/ear roles, clock sync. An ear also forwards its pod's packets (`PodRelay`, 10×/s) and passes pod commands on. An iPhone hub advertises `kind: display`; ears prefer it over the Mac's EarHub. An ear works with **exactly one** hub (each hub has its own clock), the first display it finds |
+| Phones as ears / sensor box | `Engine/PeerLink.swift` | MultipeerConnectivity, service `headsup-ears`, hub/ear roles, clock sync. An ear also forwards its pod's packets (`PodRelay`, 10×/s) and passes pod commands on. An iPhone hub advertises `kind: display`; ears prefer it over the Mac's EarHub. An ear sends to **every** display it finds, each over its own session with its own clock sync (messages are re-stamped per display); a Mac EarHub is joined only while no display is around |
 | Scene relay | `Engine/SceneRelay.swift` | Sends the scene (events, alert, arrow, `podLevels`) to Macs and mirrors 10×/s; Mirror mode shows another iPhone's scene |
 | Watch | `Engine/WatchBridge.swift`, `Watch/` | Sends the alert to the watch; notifications when the watch app isn't reachable |
 | Drawing | `Map/SoundMapView.swift`, `Map/SoundOverlayView.swift` | Tilted map following the car; edge lights. Shared by iPhone, CarPlay and the CarPlay preview |

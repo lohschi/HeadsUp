@@ -206,8 +206,12 @@ struct SensorBoxView: View {
 
     private var displayText: String {
         if !box.displayConnected { return "No display connected (works on its own)" }
-        let name = box.displayName.map { " (\($0))" } ?? ""
-        return box.displaySynced ? "Sending to the display\(name)" : "Display found\(name), syncing clock…"
+        let names = box.displayNames.joined(separator: ", ")
+        switch box.displayNames.count {
+        case 0: return "Display found, syncing clock…"
+        case 1: return "Sending to the display (\(names))"
+        default: return "Sending to \(box.displayNames.count) displays (\(names))"
+        }
     }
 
     private var directionText: String {

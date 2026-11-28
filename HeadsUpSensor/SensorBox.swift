@@ -40,8 +40,8 @@ final class SensorBox: ObservableObject {
     /// Connected to a display (HeadsUp in Display mode) and its clock is synced.
     @Published private(set) var displayConnected = false
     @Published private(set) var displaySynced = false
-    /// The display this box sends to (an ear works with exactly one).
-    @Published private(set) var displayName: String?
+    /// The displays this box sends to (every HeadsUp display nearby, each with its own clock).
+    @Published private(set) var displayNames: [String] = []
 
     // MARK: Gemini state
 
@@ -141,12 +141,15 @@ final class SensorBox: ObservableObject {
         peers.onChange = { [weak self] in
             guard let self else { return }
             let connected = self.peers.isConnected
-            let name = connected ? self.peers.hubName : nil
+            let names = self.peers.hubNames
             self.displaySynced = self.peers.clockSynced
-            guard connected != self.displayConnected || name != self.displayName else { return }
+            guard connected != self.displayConnected || names != self.displayNames else { return }
+            let added = names.filter { !self.displayNames.contains($0) }, removed = self.displayNames.filter { !names.contains($0) }
             self.displayConnected = connected
-            self.displayName = name
-            Self.log(connected ? "Display: connected to \(name ?? "a display")" : "Display: not connected")
+            self.displayNames = names
+            for n in added { Self.log("Display: sending to \(n)") }
+            for n in removed { Self.log("Display: \(n) gone") }
+            if names.isEmpty && !connected { Self.log("Display: none connected") }
         }
         // The display's Calibrate / Reset buttons reach the pod through this phone.
         peers.onPodCommand = { [weak self] raw in

@@ -1,0 +1,128 @@
+# HeadsUp for Mac: a sound overlay for your desk
+
+HeadsUp for Mac listens around a deaf or hard-of-hearing person while they work at the Mac. When something worth knowing happens, a small calm card appears in the corner of the screen, above every app and also over full-screen apps. The card says what the sound was and where it came from: the doorbell, a smoke alarm, someone calling you, a dog barking. Typing, music, videos and fans are filtered out.
+
+It lives in the menu bar (ear icon). There is no Dock icon and no window that takes focus.
+
+## How it works
+
+```
+microphone (built-in, USB array, or file)
+   │
+   ├─ Apple's on-device sound classifier (303 labels, free, private)  ──► candidate: "door_bell 82 %"
+   │        rules: confidence, duration (water > 8 s), ignore list
+   │
+   ├─ last 3.5 s of audio ──► Gemini (only for candidates) ──► relevant? what exactly? how urgent? near or far?
+   │
+   ├─ direction: microphone array (SRP-PHAT)  or  iPhones as ears (loudness)  or  none
+   │
+   └─► overlay card: colour + icon + text + arrow, disappears on its own
+```
+
+| File | What it does |
+| --- | --- |
+| `HeadsUpMac/HeadsUpMacApp.swift` | Menu bar app, settings window, launch options |
+| `HeadsUpMac/AppModel.swift` | Decides what to show: on-device candidates, asking Gemini, rate limits, fallbacks, expiry |
+| `HeadsUpMac/AudioListener.swift` | Input device choice (CoreAudio), levels, background noise, classifier, rolling 6 s buffer |
+| `HeadsUpMac/GeminiJudge.swift` | Gemini `generateContent` call with inline 16 kHz WAV and a JSON schema |
+| `HeadsUpMac/ArrayDirection.swift` | Direction from a microphone array (SRP-PHAT) |
+| `HeadsUpMac/EarHub.swift` | iPhones as extra microphones (same protocol as the iPhone app's multi-phone mode) |
+| `HeadsUpMac/OverlayPanel.swift` | The click-through floating panel and the cards |
+| `HeadsUpMac/MenuViews.swift` | Menu bar menu and Settings |
+| `HeadsUpMac/Keychain.swift` | Stores the Gemini key in the login Keychain |
+
+## Run it
+
+1. Build and run the **HeadsUpMac** scheme (My Mac). It is signed to run locally, so no team is needed.
+2. Allow the microphone when macOS asks. If you rebuild, macOS may ask again.
+3. Click the ear in the menu bar, then **Settings… › Gemini**. Paste the API key and choose **Save in Keychain**. The status line should say "Key works".
+4. Use **Test alert** in the menu to see the cards. **Settings › General** moves them to another corner.
+
+The overlay can't be clicked; clicks go through to the app below. Cards stay 5 s for minor sounds, 8 s for important ones and 15 s for urgent ones, counted from the last time the sound was heard. At most three cards show at once. Nothing blinks; cards fade in and out, and with Reduce Motion they only fade. A small green dot shows that HeadsUp is listening (it can be turned off).
+
+## Gemini: what is sent, when, and what it costs
+
+- **Only for candidates.** Gemini hears a clip only when the on-device classifier hears something from the list (doorbell, knock, alarm, phone, speech, baby, dog, beeps, siren, horn, glass, bang, water), or when a sound is very loud and has no useful label. Silence, typing and music never leave the Mac.
+- **What is sent:** the last 3.5 s as 16 kHz mono WAV (about 110 KB, about 110 audio tokens), a prompt, and whether the Mac is playing audio itself (`kAudioDevicePropertyDeviceIsRunningSomewhere`). Gemini uses that last one to ignore sirens or doorbells in videos.
+- **What comes back:** a JSON object: `relevant`, `category`, `label` (2–4 words), `urgency`, `distance` (near / in the room / another room / outside), `confidence`, `reason`.
+- **Limits:**
+  - At most one request every 2.5 s, and at most 120 an hour (adjustable).
+  - The same kind of sound reuses the last answer for 30 s.
+  - After a rate-limit answer (HTTP 429), HeadsUp uses on-device detection only for a minute.
+- **Speed:** sirens, alarms, screams, glass and bangs that the classifier is at least 80 % sure of appear immediately. Gemini can take them back about 2 s later. Everything else waits for Gemini.
+- **Fallback:** without a key, offline, or if the key is refused, the on-device result is shown. Ordinary speech is then ignored, and only shouting counts.
+- **Model:** `gemini-3.5-flash-lite` by default (fast, cheap, stable), changeable in Settings. `gemini-2.5-flash` is not used, because Google is redirecting it on 1 December 2026.
+- **The key** lives in the login Keychain (service `de.hackatum.carpilot.mac`). It is sent only in the `x-goog-api-key` header, never in a URL, and never written to the repository.
+- **Keys starting with `AQ.`:** new AI Studio keys start with `AQ.`. Some developers report that these get HTTP 401 on the REST endpoint. If **Check** says "Key refused", create a key in a Google Cloud project, or check its API restrictions.
+
+## Direction
+
+The built-in MacBook microphone is **one channel**, and so is an iPhone's Continuity microphone. One microphone can't tell where a sound comes from. HeadsUp supports two ways to get a direction. **Settings › Direction › Direction from: Automatic** uses the microphone array when it hears something clearly, and the iPhones otherwise.
+
+### 1. A microphone array (the hardware way)
+
+Plug in a USB microphone that delivers **several raw channels**, and choose it under **Settings › Direction › Input**.
+
+| Hardware | Setting | What you get |
+| --- | --- | --- |
+| Seeed **ReSpeaker USB Mic Array v2.0** with its 6-channel firmware | preset "ReSpeaker USB Mic Array" (channels 2–5, radius 32 mm) | all around, 360° |
+| Any other circular array (for example miniDSP UMA-8) | Circular, number of mics, radius, first channel, numbering direction | all around |
+| A stereo USB mic, or two mics into a 2-channel interface | preset "Stereo mic", set the spacing | left / right only; the arrow also shows its mirror image faintly |
+
+How it works: SRP-PHAT. For each pair of microphones, the cross-spectrum is reduced to pure phase, which keeps only the timing difference. It is averaged over half a second, weighted by how loud the sound is above the background. Then every direction in 2° steps is tried, and the one where all pairs agree wins. Frequencies from 200 Hz to 5 kHz are used.
+
+**Line it up:** put the array on the desk, make a sound straight in front of you (clap, or tap the desk), then press **The last sound came from straight ahead**.
+
+A synthetic test with the ReSpeaker layout found the true direction within 1–2° for noise, and within 9° for a real siren recording (ESC-50) at a signal-to-noise ratio of 3. A real room has echoes, so expect it to be less precise there.
+
+### 2. iPhones as ears (the fallback)
+
+Phones placed around the desk act as extra microphones. The Mac advertises itself as the **hub** of the iPhone app's multi-phone mode (MultipeerConnectivity, service `headsup-ears`), so the iPhone app needs no changes.
+
+1. On each iPhone, open HeadsUp, go to Ears, set the role to **Ear**, and choose its spot. The iPhone app's names map to the desk like this:
+   - **Front left** means left of you.
+   - **Front right** means right of you.
+   - **Rear** means behind you.
+2. The Mac's own microphone counts as an ear by the screen.
+3. Phones send their loudness about twice a second (numbers only, never audio). A sound is loudest at the phone closest to it, so the loudness-weighted average of the positions points towards it.
+4. **Calibrate:** play a steady sound in the middle of the room for 5 s and press **Calibrate**. Microphones differ by a few dB, and this evens them out.
+
+This gives a rough direction (left, right, behind), not degrees. With phones only on the left and right, the Mac can't tell ahead from behind.
+
+## Testing without a microphone
+
+Launch options, for example in the scheme's Arguments or from Terminal:
+
+| Option | What it does |
+| --- | --- |
+| `--listen-file <path>` | Feeds a recording through the same processing in real time, instead of the microphone. Multi-channel files test the array. |
+| `--log` | Prints every alert, every filtered sound and the classifier's top labels |
+| `--test-alerts` | Shows three sample cards at launch |
+| `--snapshot <png>` | Renders the overlay to a PNG after 4.5 s (screenshots without Screen Recording permission) |
+
+## What was verified
+
+- **Built** with Xcode 26.4 (macOS 14+ target). The iOS and watch targets still build.
+- **Recordings (`--listen-file`, ESC-50 clips):**
+  - A dog bark produced "Dog barking", on-device.
+  - Keyboard typing produced no card.
+  - A siren rendered onto a simulated 5-channel ReSpeaker array from 250° produced "Siren · Left", 250°.
+- **Overlay:** rendered with `--snapshot`. It showed colour, icon, text and the arrow; the urgent card had a warning sign.
+- **iPhones as ears:** the real iOS app on the iPhone simulator, set to Ear at "Front left", found the Mac hub, connected, and sent readings, which arrived as "Left of you".
+
+**Not verified yet:**
+- Gemini calls with a real key (no key was used in testing).
+- A real microphone array.
+- Direction from real iPhones in a room.
+- The live microphone path, which needs the microphone permission.
+- The overlay over a full-screen app on a real screen.
+
+## Known limits
+
+- One direction at a time: the microphones point at the loudest sound. With two sounds at once, only the newest card follows the arrow.
+- A stereo mic can't tell ahead from behind.
+- The iPhone direction is coarse and needs calibration.
+- Gemini adds about 1–2 s for non-urgent sounds and needs internet. Every request costs a little and counts against your quota.
+- Sounds from the Mac's speakers can still slip through when HeadsUp can't tell they are media.
+- The overlay shows on the screen with the menu bar only.
+- Any iPhone in range that is set to Ear can join; there is no pairing code yet.

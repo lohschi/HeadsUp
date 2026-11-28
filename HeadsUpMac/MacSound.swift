@@ -20,7 +20,8 @@ enum Urgency: String, Codable, CaseIterable, Comparable {
         case .emergency: return Color(red: 0.86, green: 0.04, blue: 0.10)
         case .urgent: return Color(red: 0.92, green: 0.23, blue: 0.20)
         case .important: return Color(red: 0.96, green: 0.62, blue: 0.10)
-        case .info: return Color(red: 0.38, green: 0.56, blue: 0.86)
+        // Minor sounds are grey: there, but not asking for attention.
+        case .info: return Color(white: 0.62)
         }
     }
 

@@ -57,8 +57,16 @@ enum ScreenSpot {
     static let diameter: CGFloat = 64
     /// Fire and CO alarms get a bigger circle.
     static let emergencyDiameter: CGFloat = 96
+    /// Minor sounds (info) get a small grey circle.
+    static let minorDiameter: CGFloat = 42
 
-    static func diameter(for urgency: Urgency) -> CGFloat { urgency == .emergency ? emergencyDiameter : diameter }
+    static func diameter(for urgency: Urgency) -> CGFloat {
+        switch urgency {
+        case .emergency: return emergencyDiameter
+        case .info: return minorDiameter
+        default: return diameter
+        }
+    }
 
     /// The point on the edge of `area` in the sound's direction, seen from the middle of the screen.
     /// No direction: top middle. Stereo (ahead and behind can't be told apart): middle of the left or right side.
@@ -173,29 +181,33 @@ struct SoundBubble: View {
     }
 
     private var isEmergency: Bool { alert.urgency == .emergency }
+    /// Minor sounds (info): small, grey and a little see-through, so they don't pull the eye.
+    private var isMinor: Bool { alert.urgency == .info }
     private var size: CGFloat { ScreenSpot.diameter(for: alert.urgency) }
 
     private var labelOffsetX: CGFloat {
         // Keep the label inside the screen when the circle sits at a side edge.
+        let shift: CGFloat = isEmergency ? 110 : (isMinor ? 40 : 60)
         switch labelSide {
-        case .trailing: return isEmergency ? -110 : -60
-        case .leading: return isEmergency ? 110 : 60
+        case .trailing: return -shift
+        case .leading: return shift
         default: return 0
         }
     }
 
     private var circle: some View {
         ZStack {
-            Circle().fill(.black.opacity(isEmergency ? 0.7 : 0.55))
-            Circle().fill(alert.urgency.color.opacity(isEmergency ? 0.6 : 0.35))
-            Circle().strokeBorder(isEmergency ? .white : alert.urgency.color, lineWidth: isEmergency ? 4 : 3)
+            Circle().fill(.black.opacity(isEmergency ? 0.7 : (isMinor ? 0.4 : 0.55)))
+            Circle().fill(alert.urgency.color.opacity(isEmergency ? 0.6 : (isMinor ? 0.15 : 0.35)))
+            Circle().strokeBorder(isEmergency ? .white : alert.urgency.color.opacity(isMinor ? 0.7 : 1),
+                                  lineWidth: isEmergency ? 4 : (isMinor ? 1.5 : 3))
             Image(systemName: alert.category.symbol)
-                .font(.system(size: isEmergency ? 40 : 24, weight: .semibold))
-                .foregroundStyle(.white)
+                .font(.system(size: isEmergency ? 40 : (isMinor ? 16 : 24), weight: .semibold))
+                .foregroundStyle(.white.opacity(isMinor ? 0.75 : 1))
             if alert.count > 1 {
                 Text("×\(alert.count)")
-                    .font(.system(size: 11, weight: .bold))
-                    .padding(.horizontal, 5)
+                    .font(.system(size: isMinor ? 9 : 11, weight: .bold))
+                    .padding(.horizontal, isMinor ? 4 : 5)
                     .padding(.vertical, 1)
                     .background(Capsule().fill(alert.urgency.color))
                     .foregroundStyle(.white)
@@ -203,29 +215,32 @@ struct SoundBubble: View {
             }
         }
         .frame(width: size, height: size)
-        .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+        .shadow(color: .black.opacity(isMinor ? 0.15 : 0.35), radius: isMinor ? 3 : 6, y: isMinor ? 1 : 2)
+        .opacity(isMinor ? 0.8 : 1)
     }
 
     private var label: some View {
         VStack(spacing: 0) {
             Text(alert.title)
-                .font(.system(size: isEmergency ? 17 : 13, weight: .bold))
+                .font(.system(size: isEmergency ? 17 : (isMinor ? 11 : 13), weight: isMinor ? .medium : .bold))
             if isEmergency, let action = alert.category.action {
                 Text(action)
                     .font(.system(size: 13, weight: .semibold))
             }
-            if let detail = detail {
+            // A minor sound shows its name only.
+            if !isMinor, let detail = detail {
                 Text(detail)
                     .font(.system(size: 11))
                     .foregroundStyle(.white.opacity(0.75))
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(.white.opacity(isMinor ? 0.75 : 1))
         .lineLimit(1)
-        .padding(.horizontal, isEmergency ? 14 : 9)
-        .padding(.vertical, isEmergency ? 7 : 4)
-        .background(RoundedRectangle(cornerRadius: isEmergency ? 12 : 20).fill(isEmergency ? alert.urgency.color.opacity(0.92) : .black.opacity(0.6)))
-        .overlay(RoundedRectangle(cornerRadius: isEmergency ? 12 : 20).strokeBorder(isEmergency ? .white.opacity(0.8) : alert.urgency.color.opacity(0.6), lineWidth: 1))
+        .padding(.horizontal, isEmergency ? 14 : (isMinor ? 7 : 9))
+        .padding(.vertical, isEmergency ? 7 : (isMinor ? 2 : 4))
+        .background(RoundedRectangle(cornerRadius: isEmergency ? 12 : 20).fill(isEmergency ? alert.urgency.color.opacity(0.92) : .black.opacity(isMinor ? 0.4 : 0.6)))
+        .overlay(RoundedRectangle(cornerRadius: isEmergency ? 12 : 20).strokeBorder(isEmergency ? .white.opacity(0.8) : alert.urgency.color.opacity(isMinor ? 0.35 : 0.6), lineWidth: 1))
+        .opacity(isMinor ? 0.85 : 1)
     }
 
     /// The direction is already shown by where the circle is, so the second line only adds distance, or says the

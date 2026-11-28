@@ -29,6 +29,7 @@ microphone (built-in, USB array, or file)
 | --- | --- |
 | `HeadsUpMac/HeadsUpMacApp.swift` | Menu bar app, settings window, launch options |
 | `HeadsUpMac/AppModel.swift` | Decides what to show: on-device candidates, asking Gemini, rate limits, fallbacks, expiry |
+| `HeadsUpMac/AlarmPatternDetector.swift` | Recognises fire (temporal-3), CO (temporal-4), steady beeping and low-battery chirps from their rhythm |
 | `HeadsUpMac/AudioListener.swift` | Input device choice (CoreAudio), levels, background noise, classifier, rolling 6 s buffer |
 | `HeadsUpMac/GeminiJudge.swift` | Gemini `generateContent` call with inline 16 kHz WAV and a JSON schema |
 | `HeadsUpMac/ArrayDirection.swift` | Direction from a microphone array (SRP-PHAT) |
@@ -36,6 +37,7 @@ microphone (built-in, USB array, or file)
 | `HeadsUpMac/OverlayPanel.swift` | The click-through full-screen panel, direction → screen position, the pop-up circles |
 | `HeadsUpMac/MenuViews.swift` | Menu bar menu and Settings |
 | `HeadsUpMac/Keychain.swift` | Stores the Gemini key in the login Keychain |
+| `Tools/alarm-check/main.swift` | Command-line check of the alarm detector on synthetic alarms, look-alikes and ESC-50 |
 
 ## Run it
 
@@ -45,7 +47,29 @@ microphone (built-in, USB array, or file)
    - With "Sign to Run Locally", every rebuild changes the app's signature, and macOS asks again whether HeadsUp may read its Keychain item. Choose **Always Allow**. To stop the prompts, select the HeadsUpMac target in Xcode, go to Signing & Capabilities, and set **Team** to your Apple ID (a free personal team is enough).
 4. Use **Test alert** in the menu to see the pop-ups. Each press shows another sample: doorbell on the left, smoke alarm behind, someone calling ahead right, dog behind right, phone without a direction.
 
-The pop-ups can't be clicked; clicks go through to the app below. A circle stays 5 s for minor sounds, 8 s for important ones and 15 s for urgent ones, counted from the last time the sound was heard. If the sound moves, the circle glides along the edge with it. At most four show at once; a circle that would cover another one moves a little towards the middle. Nothing blinks. Circles fade in and out, and with Reduce Motion they only fade and jump instead of gliding. The colour is red for urgent and amber for important. A tiny green dot in the top-right corner shows that HeadsUp is listening (it can be turned off).
+The pop-ups can't be clicked; clicks go through to the app below. A circle stays 5 s for minor sounds, 8 s for important ones and 15 s for urgent ones, counted from the last time the sound was heard. If the sound moves, the circle glides along the edge with it. At most four show at once; a circle that would cover another one moves a little towards the middle. Nothing blinks. Circles fade in and out, and with Reduce Motion they only fade and jump instead of gliding. The colour is red for urgent and amber for important. Fire and CO alarms are the exception (see below). A tiny green dot in the top-right corner shows that HeadsUp is listening (it can be turned off).
+
+## Fire and CO alarms: the emergency level
+
+Some sounds must never be missed or held up by a network round trip. Smoke and CO alarms beep in rhythms fixed by
+standards, so HeadsUp recognises them from the beep timing alone, on the Mac, in a few microseconds per audio frame.
+
+| Rhythm | What it is | What HeadsUp does |
+| --- | --- | --- |
+| 3 beeps of about 0.5 s, then 1.5 s quiet, repeating (temporal-3, ISO 8201 / NFPA 72) | Fire or smoke alarm | **Emergency** |
+| 4 short beeps, then about 5 s quiet (temporal-4, NFPA 720) | Carbon monoxide alarm | **Emergency** |
+| The same high beep at a steady rhythm | Many European smoke alarms (EN 14604 doesn't require temporal-3), but also ovens and timers | Gemini decides (without Gemini: "Appliance beeping") |
+| One short chirp at a fixed interval of 20–90 s, three times | Smoke alarm battery low | A small info pop-up |
+
+- **How a beep is found:** a tone between 2 and 4.5 kHz that stands at least 18 dB above the rest of that band and 15 dB above its usual level. A pattern counts only when it repeats: **two full groups**, at the same pitch. So a microwave's single "beep beep beep" never counts. Recognition takes about **7–8 s** from the first beep.
+- **Emergency look:**
+  - a bigger circle (96 pt) with what to do ("Check for smoke or fire. Leave if needed." / "Get to fresh air and leave the room.")
+  - a red glow around the whole screen that slowly brightens and dims, once every 2 s (well below the 3-flashes-per-second limit); with Reduce Motion it stays still
+  - the menu bar icon becomes a flame
+  - it stays while the alarm is heard and for 20 s after
+- **Dismiss alarm (2 min)** in the menu hides it. If the alarm is still sounding after two minutes, it comes back.
+- **Films and videos:** if the Mac itself is playing audio when the rhythm is heard, HeadsUp shows a smaller "Possible fire alarm" and asks Gemini first. Gemini can confirm it (emergency) or reject it as computer audio (then not asked again for a minute). If Gemini can't be reached, it is shown as an emergency: safety first. When the Mac is not playing audio, the emergency appears right away, without Gemini.
+- Gemini alone can never raise an emergency. Its answer options don't include fire/CO or the emergency level, so it can't turn an alarm clock into a fire alarm.
 
 ## Gemini: what is sent, when, and what it costs
 
@@ -107,6 +131,14 @@ Launch options, for example in the scheme's Arguments or from Terminal:
 | `--log` | Prints every alert, every filtered sound and the classifier's top labels |
 | `--test-alerts` | Shows four sample pop-ups at launch |
 | `--snapshot <png>` | Renders the overlay to a PNG after 4.5 s (screenshots without Screen Recording permission) |
+| `--snapshot-delay <s>` | Takes the snapshot later, for example 11 s for an alarm |
+| `--no-keychain` | Doesn't read the Gemini key (avoids the Keychain prompt after a rebuild; on-device only) |
+
+The alarm detector also has its own check, which needs no app:
+
+```bash
+xcrun swiftc -O -o /tmp/alarm-check Tools/alarm-check/main.swift HeadsUpMac/AlarmPatternDetector.swift && /tmp/alarm-check path/to/ESC-50-master --write-wav /tmp
+```
 
 ## What was verified
 
@@ -128,7 +160,15 @@ Launch options, for example in the scheme's Arguments or from Terminal:
   - Typing: never sent.
   - Live in the room: speech from the Mac's speakers was rejected as "Computer audio".
 
+- **Fire and CO alarms** (synthetic recordings, `Tools/alarm-check`):
+  - Recognised: fire alarm (3.15 kHz), fire alarm with sloppy timing, a fire alarm under noise as loud as the tone, a CO alarm (also under noise), steady beeping, and low-battery chirps.
+  - Not mistaken for fire or CO: a microwave (once, and every 20 s), a melody in the alarm range, loud noise, a ding-dong doorbell, and two random chirps.
+  - **All 2,000 ESC-50 recordings:** none of the 50 categories set off fire or CO. Steady beeping (Gemini decides) showed up for alarm clocks, as expected, and also for clock ticks, crickets, an engine and a pig. A first version of the battery rule (two chirps) fired on wind, clicks and knocks, so it now needs three evenly spaced chirps.
+  - In the full app (`--listen-file`): fire alarm → emergency 8 s after the first beep, CO alarm → emergency, microwave → nothing.
+
 **Not verified yet:**
+- A real smoke or CO alarm in a room (only synthetic ones).
+- The Gemini check of an alarm while the Mac plays audio.
 - A real microphone array.
 - Direction from real iPhones in a room.
 - The live microphone path, which needs the microphone permission.

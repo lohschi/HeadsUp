@@ -10,7 +10,9 @@ struct MenuBarIcon: View {
             Image(systemName: "ear.badge.waveform").opacity(0.45)
         } else if model.micPermission != .authorized && model.audioStatus.deviceName.hasPrefix("File") == false || model.audioStatus.error != nil {
             Image(systemName: "ear.trianglebadge.exclamationmark")
-        } else if let urgent = model.alerts.first, urgent.urgency == .urgent {
+        } else if let emergency = model.emergency {
+            Image(systemName: emergency.category.symbol)
+        } else if let urgent = model.alerts.first, urgent.urgency >= .urgent {
             Image(systemName: urgent.category.symbol)
         } else {
             Image(systemName: "ear")
@@ -26,6 +28,21 @@ struct MenuContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            if let emergency = model.emergency {
+                HStack {
+                    Label(emergency.title, systemImage: emergency.category.symbol)
+                        .font(.callout.weight(.bold))
+                        .foregroundStyle(Urgency.emergency.color)
+                    Spacer()
+                    Button("Dismiss alarm (2 min)") { model.dismissAlarm() }
+                }
+            } else if let until = model.alarmSnoozedUntil {
+                HStack {
+                    Text("Alarm pop-ups paused until \(until.formatted(date: .omitted, time: .shortened))").font(.caption)
+                    Spacer()
+                    Button("Show again") { model.undoDismissAlarm() }
+                }
+            }
             if needsKey {
                 KeyEntry()
             }

@@ -89,6 +89,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var lastGeminiNote: String?
     @Published private(set) var arrayPlace: SoundPlace?
     @Published private(set) var topLabels: [(String, Double)] = []
+    /// "Dismiss alarm (2 min)": no fire or CO pop-up until then. If the alarm is still sounding afterwards, it comes back.
+    @Published private(set) var alarmSnoozedUntil: Date?
+
+    var emergency: MacAlert? { alerts.first { $0.urgency == .emergency } }
 
     let earHub = EarHub()
     private let listener = AudioListener()
@@ -115,9 +119,13 @@ final class AppModel: ObservableObject {
     private var geminiBlockedUntil = Date.distantPast
     private var arrayPlaceTime = Date.distantPast
     private var testIndex = 0
+    /// Gemini said a fire/CO pattern came from the computer's own audio: don't ask again for a minute while it plays.
+    private var alarmFromMedia: [SoundCategory: Date] = [:]
+    private var alarmConfirming: Set<SoundCategory> = []
 
     init() {
-        apiKey = Keychain.load()
+        // --no-keychain: test runs without the Keychain prompt that every new ad-hoc build triggers.
+        apiKey = CommandLine.arguments.contains("--no-keychain") ? nil : Keychain.load()
         hasKey = apiKey != nil
         Self.log("Gemini key in Keychain: \(hasKey ? "yes" : "no")")
         keyStatus = hasKey ? .unchecked : .missing
@@ -128,6 +136,7 @@ final class AppModel: ObservableObject {
         }
         listener.onLevel = { [weak self] level, floor in self?.levelChanged(level, floor) }
         listener.onClassification = { [weak self] in self?.classified($0) }
+        listener.onAlarmPattern = { [weak self] in self?.alarmPattern($0) }
         listener.onArrayEstimate = { [weak self] estimate in
             guard let self else { return }
             if let e = estimate {
@@ -293,6 +302,11 @@ final class AppModel: ObservableObject {
 
     private func candidate(_ category: SoundCategory, confidence: Double, label: String) {
         let now = Date()
+        // A fire or CO alarm is already showing: its beeps are part of it, not a second pop-up.
+        if category == .alarm || category == .appliance, let i = alerts.firstIndex(where: { $0.urgency == .emergency }) {
+            alerts[i].lastHeard = now
+            return
+        }
         // Already showing it: keep it alive and update the direction.
         if let i = alerts.firstIndex(where: { $0.category == category }) {
             if now.timeIntervalSince(alerts[i].lastHeard) > 4 { alerts[i].count += 1 }
@@ -343,6 +357,100 @@ final class AppModel: ObservableObject {
         p.distance = old.distance ?? new.distance
         return p
     }
+
+    // MARK: Alarm patterns
+
+    /// The beep rhythm of a fire, CO or smoke-battery alarm, or steady beeping, found by AlarmPatternDetector.
+    private func alarmPattern(_ event: AlarmPatternDetector.Event) {
+        let hz = Int(event.frequency.rounded())
+        switch event.pattern {
+        case .fire, .carbonMonoxide:
+            let category: SoundCategory = event.pattern == .fire ? .fireAlarm : .coAlarm
+            let rhythm = event.pattern == .fire ? "temporal-3 (3 beeps, pause)" : "temporal-4 (4 quick beeps, pause)"
+            Self.log("alarm pattern: \(category.title), \(rhythm), \(hz) Hz\(event.isNew ? "" : " (still sounding)")")
+            let now = Date()
+            if let until = alarmSnoozedUntil, now < until { return }
+            // Still sounding: keep the pop-up (and the glow) up.
+            if let i = alerts.firstIndex(where: { $0.category == category }) {
+                alerts[i].lastHeard = now
+                alerts[i].place = merged(alerts[i].place, currentPlace())
+                if alerts[i].urgency == .emergency || alarmConfirming.contains(category) { return }
+            }
+            // The rhythm is unmistakable, but a film or video can play it too. Only then ask Gemini first.
+            if AudioDevices.isOutputPlaying(), geminiReady, let key = apiKey {
+                if let t = alarmFromMedia[category], now.timeIntervalSince(t) < 60 { return }
+                show(category: category, title: "Possible \(category.title.lowercased())", urgency: .urgent, decidedBy: "Alarm pattern",
+                     reason: "\(rhythm) at \(hz) Hz; the Mac is playing audio, asking Gemini")
+                confirmAlarm(category, hint: "a \(category.title.lowercased()) beep rhythm, \(rhythm), at \(hz) Hz", key: key)
+            } else {
+                raiseEmergency(category, reason: "\(rhythm) at \(hz) Hz", decidedBy: "Alarm pattern")
+            }
+        case .beeping(let period):
+            // Many European smoke alarms beep steadily, but so do ovens and timers: Gemini decides, and without
+            // Gemini it shows as an appliance beeping.
+            candidate(.appliance, confidence: 0.6, label: String(format: "steady beeping every %.1f s at %d Hz", period, hz))
+        case .lowBattery:
+            if AudioDevices.isOutputPlaying() {
+                noteIgnored("Chirp every half minute", reason: "Alarm pattern: the Mac is playing audio")
+                return
+            }
+            show(category: .smokeBattery, title: SoundCategory.smokeBattery.title, urgency: .info, decidedBy: "Alarm pattern",
+                 reason: "A short chirp at \(hz) Hz at a fixed interval")
+        }
+    }
+
+    private func raiseEmergency(_ category: SoundCategory, reason: String, decidedBy: String) {
+        // The fire alarm replaces any plain "alarm" or "beeping" pop-up for the same sound.
+        alerts.removeAll { ($0.category == .alarm || $0.category == .appliance) && $0.urgency < .emergency }
+        show(category: category, title: category.title, urgency: .emergency, decidedBy: decidedBy, reason: reason)
+    }
+
+    /// Asks Gemini whether a fire/CO rhythm is a real alarm or comes from the computer's own audio. Independent of
+    /// the normal one-request-per-moment queue, so an alarm never waits behind a doorbell.
+    private func confirmAlarm(_ category: SoundCategory, hint: String, key: String) {
+        alarmConfirming.insert(category)
+        let clip = listener.recentAudio(seconds: 3.5)
+        let model = self.model
+        callTimes.append(Date())
+        callsThisHour = callTimes.count
+        Self.log("asking Gemini (\(model)) whether the \(category.title.lowercased()) is real")
+        Task {
+            let result: Result<GeminiVerdict, Error>
+            do {
+                result = .success(try await judge.judge(samples: clip.samples, sampleRate: clip.sampleRate, localHint: hint,
+                                                        outputPlaying: true, key: key, model: model))
+            } catch {
+                result = .failure(error)
+            }
+            await MainActor.run {
+                self.alarmConfirming.remove(category)
+                switch result {
+                case .success(let v):
+                    Self.log("Gemini on the alarm: relevant \(v.relevant), \(v.category), \"\(v.label)\": \(v.reason)")
+                    if v.relevant {
+                        self.raiseEmergency(category, reason: "Alarm pattern, confirmed by Gemini: \(v.reason)", decidedBy: "Alarm pattern + Gemini")
+                    } else {
+                        self.alarmFromMedia[category] = Date()
+                        self.alerts.removeAll { $0.category == category && $0.urgency < .emergency }
+                        self.noteIgnored(category.title, reason: "Gemini: \(v.reason)")
+                    }
+                case .failure(let error):
+                    // Can't check: safety first.
+                    Self.log("Gemini failed on the alarm (\(error.localizedDescription)): showing it")
+                    self.raiseEmergency(category, reason: "Alarm pattern (Gemini unavailable)", decidedBy: "Alarm pattern")
+                }
+            }
+        }
+    }
+
+    /// Hides fire and CO pop-ups for two minutes. If the alarm is still going after that, it shows again.
+    func dismissAlarm() {
+        alarmSnoozedUntil = Date().addingTimeInterval(120)
+        alerts.removeAll { $0.category == .fireAlarm || $0.category == .coAlarm }
+        Self.log("alarm dismissed for 2 minutes")
+    }
+
+    func undoDismissAlarm() { alarmSnoozedUntil = nil }
 
     // MARK: Gemini
 
@@ -480,6 +588,7 @@ final class AppModel: ObservableObject {
             alerts[i].place = merged(alerts[i].place, currentPlace())
         }
         alerts.removeAll { now > $0.expiresAt }
+        if let until = alarmSnoozedUntil, now > until { alarmSnoozedUntil = nil }
         callTimes.removeAll { now.timeIntervalSince($0) > 3600 }
         if callsThisHour != callTimes.count { callsThisHour = callTimes.count }
     }

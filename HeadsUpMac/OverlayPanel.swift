@@ -55,12 +55,16 @@ final class OverlayController {
 /// Where on the screen a sound's circle goes.
 enum ScreenSpot {
     static let diameter: CGFloat = 64
-    /// Distance from the circle's centre to the edge of the usable area.
-    static let inset: CGFloat = 26 + diameter / 2
+    /// Fire and CO alarms get a bigger circle.
+    static let emergencyDiameter: CGFloat = 96
+
+    static func diameter(for urgency: Urgency) -> CGFloat { urgency == .emergency ? emergencyDiameter : diameter }
 
     /// The point on the edge of `area` in the sound's direction, seen from the middle of the screen.
     /// No direction: top middle. Stereo (ahead and behind can't be told apart): middle of the left or right side.
-    static func point(for place: SoundPlace, in area: CGRect) -> CGPoint {
+    static func point(for place: SoundPlace, in area: CGRect, diameter: CGFloat = diameter) -> CGPoint {
+        // Distance from the circle's centre to the edge of the usable area.
+        let inset = 26 + diameter / 2
         let centre = CGPoint(x: area.midX, y: area.midY)
         let halfW = area.width / 2 - inset, halfH = area.height / 2 - inset
         guard let bearing = place.bearing else { return CGPoint(x: centre.x, y: area.minY + inset) }
@@ -91,6 +95,9 @@ struct OverlayView: View {
             let area = usableArea(in: geo.size)
             let spots = layout(in: area)
             ZStack(alignment: .topLeading) {
+                if model.emergency != nil {
+                    EdgeGlow().frame(width: geo.size.width, height: geo.size.height).transition(.opacity)
+                }
                 ForEach(model.alerts) { alert in
                     let p = spots[alert.id] ?? CGPoint(x: area.midX, y: area.midY)
                     SoundBubble(alert: alert, labelAbove: p.y > area.midY, labelSide: labelSide(p, area))
@@ -123,7 +130,7 @@ struct OverlayView: View {
         var result: [UUID: CGPoint] = [:]
         let centre = CGPoint(x: area.midX, y: area.midY)
         for alert in model.alerts {
-            var p = ScreenSpot.point(for: alert.place, in: area)
+            var p = ScreenSpot.point(for: alert.place, in: area, diameter: ScreenSpot.diameter(for: alert.urgency))
             var tries = 0
             while placed.contains(where: { hypot($0.x - p.x, $0.y - p.y) < 110 }) && tries < 4 {
                 let v = CGPoint(x: centre.x - p.x, y: centre.y - p.y)
@@ -162,25 +169,28 @@ struct SoundBubble: View {
                     .offset(x: labelOffsetX, y: labelAbove ? -8 : 8)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(alert.title), \(alert.place.summary)")
+            .accessibilityLabel([alert.title, alert.place.summary, alert.category.action].compactMap { $0 }.joined(separator: ", "))
     }
+
+    private var isEmergency: Bool { alert.urgency == .emergency }
+    private var size: CGFloat { ScreenSpot.diameter(for: alert.urgency) }
 
     private var labelOffsetX: CGFloat {
         // Keep the label inside the screen when the circle sits at a side edge.
         switch labelSide {
-        case .trailing: return -60
-        case .leading: return 60
+        case .trailing: return isEmergency ? -110 : -60
+        case .leading: return isEmergency ? 110 : 60
         default: return 0
         }
     }
 
     private var circle: some View {
         ZStack {
-            Circle().fill(.black.opacity(0.55))
-            Circle().fill(alert.urgency.color.opacity(0.35))
-            Circle().strokeBorder(alert.urgency.color, lineWidth: 3)
+            Circle().fill(.black.opacity(isEmergency ? 0.7 : 0.55))
+            Circle().fill(alert.urgency.color.opacity(isEmergency ? 0.6 : 0.35))
+            Circle().strokeBorder(isEmergency ? .white : alert.urgency.color, lineWidth: isEmergency ? 4 : 3)
             Image(systemName: alert.category.symbol)
-                .font(.system(size: 24, weight: .semibold))
+                .font(.system(size: isEmergency ? 40 : 24, weight: .semibold))
                 .foregroundStyle(.white)
             if alert.count > 1 {
                 Text("×\(alert.count)")
@@ -189,17 +199,21 @@ struct SoundBubble: View {
                     .padding(.vertical, 1)
                     .background(Capsule().fill(alert.urgency.color))
                     .foregroundStyle(.white)
-                    .offset(x: 22, y: -24)
+                    .offset(x: size * 0.34, y: -size * 0.375)
             }
         }
-        .frame(width: ScreenSpot.diameter, height: ScreenSpot.diameter)
+        .frame(width: size, height: size)
         .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
     }
 
     private var label: some View {
         VStack(spacing: 0) {
             Text(alert.title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: isEmergency ? 17 : 13, weight: .bold))
+            if isEmergency, let action = alert.category.action {
+                Text(action)
+                    .font(.system(size: 13, weight: .semibold))
+            }
             if let detail = detail {
                 Text(detail)
                     .font(.system(size: 11))
@@ -208,10 +222,10 @@ struct SoundBubble: View {
         }
         .foregroundStyle(.white)
         .lineLimit(1)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
-        .background(Capsule().fill(.black.opacity(0.6)))
-        .overlay(Capsule().strokeBorder(alert.urgency.color.opacity(0.6), lineWidth: 1))
+        .padding(.horizontal, isEmergency ? 14 : 9)
+        .padding(.vertical, isEmergency ? 7 : 4)
+        .background(RoundedRectangle(cornerRadius: isEmergency ? 12 : 20).fill(isEmergency ? alert.urgency.color.opacity(0.92) : .black.opacity(0.6)))
+        .overlay(RoundedRectangle(cornerRadius: isEmergency ? 12 : 20).strokeBorder(isEmergency ? .white.opacity(0.8) : alert.urgency.color.opacity(0.6), lineWidth: 1))
     }
 
     /// The direction is already shown by where the circle is, so the second line only adds distance, or says the
@@ -219,6 +233,29 @@ struct SoundBubble: View {
     private var detail: String? {
         if alert.place.bearing == nil { return alert.place.distance.map { "Around you · \($0)" } ?? "Around you" }
         return alert.place.distance
+    }
+}
+
+/// A red glow around the whole screen while a fire or CO alarm sounds, so it is noticed even when the user looks
+/// at the middle of the screen. It breathes slowly (one cycle every 2 s, far below the 3-per-second flash limit);
+/// with Reduce Motion it stays still.
+struct EdgeGlow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var bright = false
+
+    var body: some View {
+        let red = Urgency.emergency.color
+        ZStack {
+            Rectangle().strokeBorder(red, lineWidth: 18).blur(radius: 14)
+            Rectangle().strokeBorder(red.opacity(0.9), lineWidth: 5)
+        }
+        .opacity(reduceMotion ? 0.75 : (bright ? 0.95 : 0.4))
+        .allowsHitTesting(false)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true)) { bright = true }
+        }
+        .accessibilityHidden(true)
     }
 }
 

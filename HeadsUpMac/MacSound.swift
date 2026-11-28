@@ -2,13 +2,22 @@ import SwiftUI
 
 /// How much a sound matters to someone who can't hear it. Drives colour, how long the pop-up stays and the order.
 enum Urgency: String, Codable, CaseIterable, Comparable {
-    case info, important, urgent
+    /// Emergency: a fire or CO alarm recognised by its beep rhythm. Bigger pop-up and a red glow around the screen.
+    case info, important, urgent, emergency
 
     static func < (a: Urgency, b: Urgency) -> Bool { a.rank < b.rank }
-    private var rank: Int { self == .info ? 0 : self == .important ? 1 : 2 }
+    private var rank: Int {
+        switch self {
+        case .info: return 0
+        case .important: return 1
+        case .urgent: return 2
+        case .emergency: return 3
+        }
+    }
 
     var color: Color {
         switch self {
+        case .emergency: return Color(red: 0.86, green: 0.04, blue: 0.10)
         case .urgent: return Color(red: 0.92, green: 0.23, blue: 0.20)
         case .important: return Color(red: 0.96, green: 0.62, blue: 0.10)
         case .info: return Color(red: 0.38, green: 0.56, blue: 0.86)
@@ -18,6 +27,7 @@ enum Urgency: String, Codable, CaseIterable, Comparable {
     /// Seconds the pop-up stays on screen after the sound was last heard.
     var holdTime: TimeInterval {
         switch self {
+        case .emergency: return 20
         case .urgent: return 15
         case .important: return 8
         case .info: return 5
@@ -28,6 +38,10 @@ enum Urgency: String, Codable, CaseIterable, Comparable {
 /// The kinds of sounds HeadsUp for Mac reports. Gemini answers with one of these raw values.
 enum SoundCategory: String, Codable, CaseIterable, Identifiable {
     case doorbell, knock, door, alarm, phone, voice, scream, baby, dog, cat, appliance, siren, horn, glass, bang, water, other
+    /// Only from AlarmPatternDetector: the rhythm is the proof, so Gemini can't pick these on its own.
+    case fireAlarm, coAlarm, smokeBattery
+
+    var patternOnly: Bool { self == .fireAlarm || self == .coAlarm || self == .smokeBattery }
 
     var id: String { rawValue }
 
@@ -50,6 +64,9 @@ enum SoundCategory: String, Codable, CaseIterable, Identifiable {
         case .bang: return "Loud bang"
         case .water: return "Water running"
         case .other: return "Sound"
+        case .fireAlarm: return "Fire alarm"
+        case .coAlarm: return "Carbon monoxide alarm"
+        case .smokeBattery: return "Smoke alarm battery low"
         }
     }
 
@@ -72,6 +89,9 @@ enum SoundCategory: String, Codable, CaseIterable, Identifiable {
         case .bang: return "burst.fill"
         case .water: return "drop.fill"
         case .other: return "waveform"
+        case .fireAlarm: return "flame.fill"
+        case .coAlarm: return "carbon.monoxide.cloud.fill"
+        case .smokeBattery: return "battery.25percent"
         }
     }
 
@@ -80,7 +100,8 @@ enum SoundCategory: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .alarm, .scream, .siren, .glass, .bang: return .urgent
         case .doorbell, .knock, .phone, .voice, .baby, .dog, .appliance, .horn, .water, .door: return .important
-        case .cat, .other: return .info
+        case .cat, .other, .smokeBattery: return .info
+        case .fireAlarm, .coAlarm: return .emergency
         }
     }
 
@@ -104,7 +125,7 @@ enum SoundCategory: String, Codable, CaseIterable, Identifiable {
         case .glass: return ["glass_breaking"]
         case .bang: return ["boom", "gunshot_gunfire", "thump_thud", "crushing", "firecracker"]
         case .water: return ["water_tap_faucet", "sink_filling_washing", "bathtub_filling_washing"]
-        case .other: return []
+        case .other, .fireAlarm, .coAlarm, .smokeBattery: return []
         }
     }
 
@@ -124,6 +145,16 @@ enum SoundCategory: String, Codable, CaseIterable, Identifiable {
         case .water: return 8
         case .appliance: return 1.5
         default: return 0
+        }
+    }
+
+    /// What to do, shown under the name of an emergency pop-up.
+    var action: String? {
+        switch self {
+        case .fireAlarm: return "Check for smoke or fire. Leave if needed."
+        case .coAlarm: return "Get to fresh air and leave the room."
+        case .smokeBattery: return "Replace the smoke alarm's battery."
+        default: return nil
         }
     }
 

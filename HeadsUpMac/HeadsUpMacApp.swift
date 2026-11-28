@@ -37,7 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
             let url = URL(fileURLWithPath: args[i + 1])
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) { self.overlay?.snapshot(to: url) }
+            // --snapshot-delay <seconds> (default 4.5): for sounds that take a while to be recognised.
+            let delay = args.firstIndex(of: "--snapshot-delay").flatMap { $0 + 1 < args.count ? Double(args[$0 + 1]) : nil } ?? 4.5
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.overlay?.snapshot(to: url) }
         }
     }
 

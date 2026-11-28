@@ -181,9 +181,11 @@ final class GeminiJudge {
         "type": "OBJECT",
         "properties": [
             "relevant": ["type": "BOOLEAN"],
-            "category": ["type": "STRING", "enum": SoundCategory.allCases.map(\.rawValue)],
+            // Fire, CO and battery alarms come only from the beep-pattern detector, never from Gemini alone.
+            "category": ["type": "STRING", "enum": SoundCategory.allCases.filter { !$0.patternOnly }.map(\.rawValue)],
             "label": ["type": "STRING"],
-            "urgency": ["type": "STRING", "enum": Urgency.allCases.map(\.rawValue)],
+            // Emergency is set by the app (alarm pattern), not by Gemini.
+            "urgency": ["type": "STRING", "enum": [Urgency.info, .important, .urgent].map(\.rawValue)],
             "distance": ["type": "STRING", "enum": ["near", "in the room", "another room", "outside", "unknown"]],
             "confidence": ["type": "NUMBER"],
             "reason": ["type": "STRING"],

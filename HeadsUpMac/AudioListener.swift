@@ -96,10 +96,13 @@ final class AudioListener: NSObject {
     /// Direction from the microphone array, while something loud enough is heard.
     var onArrayEstimate: ((ArrayDirectionEstimator.Estimate?) -> Void)?
     var onStatus: ((Status) -> Void)?
+    /// A fire, CO, beeping or low-battery rhythm (see AlarmPatternDetector).
+    var onAlarmPattern: ((AlarmPatternDetector.Event) -> Void)?
 
     private let engine = AVAudioEngine()
     private let queue = DispatchQueue(label: "headsup.audio", qos: .userInitiated)
     private var analyzer: SNAudioStreamAnalyzer?
+    private var alarmDetector: AlarmPatternDetector?
     private var framePosition: AVAudioFramePosition = 0
     private var monoFormat: AVAudioFormat?
     private var ring: [Float] = []
@@ -191,6 +194,7 @@ final class AudioListener: NSObject {
         engine.stop()
         queue.sync {
             self.analyzer = nil
+            self.alarmDetector = nil
             self.estimator = nil
         }
         report(Status(running: false))
@@ -273,6 +277,7 @@ final class AudioListener: NSObject {
 
     private func setUpAnalyzer() {
         guard let monoFormat else { return }
+        alarmDetector = AlarmPatternDetector(sampleRate: monoFormat.sampleRate)
         let analyzer = SNAudioStreamAnalyzer(format: monoFormat)
         do {
             let request = try SNClassifySoundRequest(classifierIdentifier: .version1)
@@ -313,6 +318,11 @@ final class AudioListener: NSObject {
 
         ring.append(contentsOf: mono)
         if ring.count > ringCapacity { ring.removeFirst(ring.count - ringCapacity) }
+
+        if let alarmDetector {
+            let events = alarmDetector.process(mono)
+            if !events.isEmpty { DispatchQueue.main.async { events.forEach { self.onAlarmPattern?($0) } } }
+        }
 
         if let analyzer, let buffer = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: AVAudioFrameCount(n)) {
             buffer.frameLength = AVAudioFrameCount(n)

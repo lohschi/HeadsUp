@@ -18,7 +18,7 @@
 //
 // Every 100 ms, per sensor:
 //   level      = RMS of the samples above the resting value, in dB (20*log10 of ADC units)
-//   floor      = background noise: follows quiet moments at once, rises slowly (0.4 dB/s), like LiveListener.Meter
+//   floor      = background noise: 10th percentile of the last 5 s, drops at once, rises at most 0.4 dB/s
 //   prominence = level - floor + calibration offset, never below 0
 //   direction  = fitted from the last second of prominences (see direction()), for serial debugging only
 //
@@ -44,6 +44,7 @@
 #include <BLEUtils.h>
 #include <Preferences.h>
 #include <math.h>
+#include <algorithm>
 
 // ================= Settings =================
 const int      PINS[3]        = {4, 5, 6};                    // left, right, behind
@@ -52,6 +53,8 @@ const float    POS_CM[3][2]   = {{-25, 0}, {25, 0}, {0, -25}}; // x right, y for
 const uint32_t TARGET_RATE_HZ = 8000;   // per sensor; lowered automatically to what analogRead can do
 const uint32_t WINDOW_MS      = 100;    // one level per window, one BLE packet per window
 const float    FLOOR_RISE_DB_S = 0.4f;  // background noise rises at most this fast
+const int      FLOOR_WINDOWS  = 50;     // floor candidate = 10th percentile of the last 5 s of levels
+const float    MIN_RMS        = 1.0f;   // below 1 ADC unit RMS counts as 0 dB (see finishWindow)
 const float    CAL_SECONDS    = 5.0f;
 const float    CAL_MIN_DB     = 3.0f;   // calibration needs the sound this far above the noise on every sensor
 const float    FULL_DB        = 6.0f;   // strength 1 when opposite sides differ by 2 x this (see direction())
@@ -81,6 +84,8 @@ static uint32_t windowStart = 0;
 // Tracking
 static float rest[3] = {-1, -1, -1};   // resting ADC value
 static float floorDb[3] = {NAN, NAN, NAN};
+static float levelHistory[3][FLOOR_WINDOWS];
+static int   levelCount = 0, levelIndex = 0;
 static float offsets[3] = {0, 0, 0};
 static float history[AVG_WINDOWS][3];
 static int   historyCount = 0, historyIndex = 0;
@@ -267,12 +272,27 @@ static void finishWindow(uint32_t now) {
     else rest[i] = fminf(rest[i] + 1, (float)winMin[i]);
 
     // sumSq holds sum((x - restAtStart)^2) for x above rest; good enough because rest moves ≤ 1 unit per window.
+    // In quiet moments the clipped output stays inside the ADC's dead zone just above 0 V and every sample reads 0.
+    // Those windows are real silence, but log10(0) would be -inf, so anything below 1 ADC unit RMS counts as 0 dB.
     float rms = nSamples ? sqrtf(sumSq[i] / nSamples) : 0;
-    levelDb[i] = 20 * log10f(fmaxf(rms, 0.1f));
+    levelDb[i] = 20 * log10f(fmaxf(rms, MIN_RMS));
+    levelHistory[i][levelIndex] = levelDb[i];
+  }
+  levelIndex = (levelIndex + 1) % FLOOR_WINDOWS;
+  if (levelCount < FLOOR_WINDOWS) levelCount++;
 
+  for (int i = 0; i < 3; i++) {
+    // Background noise. The iPhone's meter follows the quietest moment at once; here single silent windows
+    // (see above) would drag the floor to 0 dB every few seconds, so the candidate is the 10th percentile of
+    // the last 5 s. The floor drops to it at once and rises at most 0.4 dB/s, so a long siren doesn't become "noise".
+    float sorted[FLOOR_WINDOWS];
+    for (int k = 0; k < levelCount; k++) sorted[k] = levelHistory[i][k];
+    int nth = levelCount / 10;
+    std::nth_element(sorted, sorted + nth, sorted + levelCount);
+    float candidate = sorted[nth];
     float dt = WINDOW_MS / 1000.0f;
-    if (isnan(floorDb[i]) || levelDb[i] < floorDb[i]) floorDb[i] = levelDb[i];
-    else floorDb[i] += FLOOR_RISE_DB_S * dt;
+    if (isnan(floorDb[i]) || candidate < floorDb[i]) floorDb[i] = candidate;
+    else floorDb[i] = fminf(candidate, floorDb[i] + FLOOR_RISE_DB_S * dt);
 
     raw[i] = fmaxf(0, levelDb[i] - floorDb[i]);
     prom[i] = fmaxf(0, raw[i] + offsets[i]);

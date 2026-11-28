@@ -1,0 +1,7 @@
+
+Richtung  Versuche  richtig  laute Fenster  Treffer  unklar  Kontrast dB (median)  Staerke (median)
+vorne            1        0              0     0 (  0 %)      0                   nan               nan
+rechts           1        0             79     0 (  0 %)      0                  12.3              1.00
+hinten           1        1             80    80 (100 %)      0                   9.3              1.00
+links            1        0             81    24 ( 30 %)     23                   2.9              0.36
+still: 5 Abschnitte, 324 Fenster trotzdem laut (Fehlalarme)

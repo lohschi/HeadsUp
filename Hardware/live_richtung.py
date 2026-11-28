@@ -15,6 +15,10 @@ Richtungstest (Sirene vom Handy/Lautsprecher, 1-2 m entfernt):
   ausserdem:  c = kalibrieren (5 s Dauerton aus der Mitte)   x = Kalibrierung loeschen   q = beenden
   Jeder Tastendruck startet einen neuen Versuch. Am Ende kommt eine Tabelle: Treffer pro Richtung.
 
+  python3 live_richtung.py --gefuehrt          # ohne Tasten: fester Ablauf mit Piepton bei jedem Schritt
+    20 s still, 9 s Kalibrierung (Sirene ueber der Mitte, der Pod bekommt 'c' automatisch), dann 2 Runden
+    links, rechts, hinten, vorne: je 10 s Sirene, 6 s still. Die ersten 2 s jedes Schritts werden nicht gewertet.
+
 Gespeichert werden:
   <name>.csv    jedes 100-ms-Fenster mit erwarteter und erkannter Richtung
   <name>.jsonl  die Rohzeilen vom ESP32 (zum spaeteren Abspielen mit --file)
@@ -43,6 +47,25 @@ MIN_STRENGTH = 0.25     # darunter (B < 1.5 dB): Richtung unklar (wie Fusion.pod
 LOUD_DB = 6.0           # ein Fenster zaehlt als "Geraeusch", wenn ein Sensor so weit ueber dem Rauschen liegt
 KEYS = {"v": "vorne", "r": "rechts", "h": "hinten", "l": "links", "0": "still"}
 QUADRANTS = ["vorne", "rechts", "hinten", "links"]
+SETTLE_S = 2.0          # nach jedem Schritt so lange nicht werten (Reaktionszeit + 1-s-Mittel)
+
+
+def guided_plan(rounds, sound_s, quiet_s):
+    """Fester Ablauf fuer --gefuehrt: (start_s, ende_s, aktion, text). aktion: still | kal | <richtung>."""
+    plan, t = [], 0.0
+    def step(dur, action, text):
+        nonlocal t
+        plan.append((t, t + dur, action, text))
+        t += dur
+    step(20, "still", "STILL - der Pod lernt den Ruhepegel")
+    step(9, "kal", "Sirene UEBER DER MITTE halten (30-50 cm hoch) - Kalibrierung")
+    step(5, "still", "STILL")
+    order = ["links", "rechts", "hinten", "vorne"]
+    for r in range(rounds):
+        for d in order:
+            step(sound_s, d, f"Sirene von {d.upper()} (1-2 m entfernt)   [Runde {r + 1}/{rounds}]")
+            step(quiet_s, "still", "STILL")
+    return plan
 
 
 def direction(p):
@@ -158,18 +181,53 @@ def summary(trials, out=sys.stdout):
 
 
 def lines_from_serial(port):
+    """Liest Zeilen vom ESP32. Verschwindet der Port (RESET am nativen USB meldet das Geraet kurz ab),
+    wird gewartet und neu verbunden."""
     import serial
-    ser = serial.Serial(port, 115200, timeout=0.05)
-    ser.dtr = False
-    ser.rts = False
-    buf = b""
+    state = {"ser": None}
+
+    def open_port():
+        # DTR/RTS vor dem Oeffnen loslassen: sonst setzt der USB-JTAG-Port des ESP32-S3 den Chip zurueck,
+        # und zwar in den Download-Modus (dann kommen keine Daten, bis man RESET drueckt).
+        ser = serial.Serial()
+        ser.port = port
+        ser.baudrate = 115200
+        ser.timeout = 0.05
+        ser.dtr = False
+        ser.rts = False
+        ser.open()
+        return ser
+
     def send(cmd):
-        ser.write(cmd.encode())
-        ser.flush()
+        if state["ser"]:
+            try:
+                state["ser"].write(cmd.encode())
+                state["ser"].flush()
+            except (serial.SerialException, OSError):
+                pass
+
     def gen():
-        nonlocal buf
+        buf = b""
         while True:
-            buf += ser.read(4096)
+            if state["ser"] is None:
+                try:
+                    state["ser"] = open_port()
+                    yield "#VERBUNDEN " + port
+                    send("i")
+                except (serial.SerialException, OSError):
+                    yield "#WARTE auf " + port + " (RESET gedrueckt? USB-Kabel?)"
+                    time.sleep(0.5)
+                    continue
+            try:
+                buf += state["ser"].read(4096)
+            except (serial.SerialException, OSError):
+                try:
+                    state["ser"].close()
+                except Exception:
+                    pass
+                state["ser"] = None
+                buf = b""
+                continue
             while b"\n" in buf:
                 line, buf = buf.split(b"\n", 1)
                 yield line.decode("utf-8", "replace").strip()
@@ -195,6 +253,11 @@ def main():
     ap.add_argument("--file", help="JSON-Zeilen aus einer Datei statt vom ESP32 lesen")
     ap.add_argument("--speed", type=float, default=1.0, help="Abspielgeschwindigkeit fuer --file (0 = so schnell wie moeglich)")
     ap.add_argument("--keys", default="", help="Tastendruecke fuer --file: 'sekunde:taste,...', z.B. '5:l,12:r,20:h'")
+    ap.add_argument("--gefuehrt", action="store_true",
+                    help="gefuehrter Test mit festem Ablauf und Piepton (keine Tasten noetig)")
+    ap.add_argument("--runden", type=int, default=2, help="Runden im gefuehrten Test (je links, rechts, hinten, vorne)")
+    ap.add_argument("--ton", type=float, default=10.0, help="Sekunden Sirene pro Richtung im gefuehrten Test")
+    ap.add_argument("--pause", type=float, default=6.0, help="Sekunden Stille dazwischen im gefuehrten Test")
     ap.add_argument("--out", default="richtungstest", help="Ordner fuer CSV und Mitschrift")
     ap.add_argument("--name", help="Dateiname ohne Endung (Standard: Datum_Uhrzeit)")
     args = ap.parse_args()
@@ -206,17 +269,19 @@ def main():
         if not port:
             sys.exit("Kein ESP32 gefunden (oder --port angeben).")
         source, send = lines_from_serial(port)
-        send("i")
 
     os.makedirs(args.out, exist_ok=True)
     name = args.name or dt.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
     csv_path = os.path.join(args.out, name + ".csv")
     raw_path = os.path.join(args.out, name + ".jsonl")
-    f_csv = open(csv_path, "w", newline="", encoding="utf-8")
+    f_csv = open(csv_path, "w", newline="", encoding="utf-8", buffering=1)
     w = csv.writer(f_csv, delimiter=";")
     w.writerow(["t_ms", "seq", "erwartet", "p_links", "p_rechts", "p_hinten", "avg_links", "avg_rechts", "avg_hinten",
                 "laut", "winkel_grad", "staerke", "erkannt", "treffer", "kalibriert_gerade", "clipping"])
-    f_raw = None if args.file else open(raw_path, "w", encoding="utf-8")
+    f_raw = None if args.file else open(raw_path, "w", encoding="utf-8", buffering=1)
+    plan = guided_plan(args.runden, args.ton, args.pause) if args.gefuehrt else []
+    plan_start = None
+    plan_step = -1
 
     scripted = []
     for item in filter(None, args.keys.split(",")):
@@ -259,6 +324,8 @@ def main():
             if f_raw:
                 f_raw.write(line + "\n")
             if line.startswith("#"):
+                if first_t is None and line != status:
+                    print(line)                     # vor den ersten Daten: zeigen, worauf gewartet wird
                 status = line
                 if line.startswith("#INFO "):
                     try:
@@ -279,8 +346,30 @@ def main():
                 _, k = scripted.pop(0)
                 current = Trial(KEYS[k], secs)
                 trials.append(current)
+            if plan:
+                now_s = (time.time() - plan_start) if plan_start else 0.0
+                if plan_start is None:
+                    plan_start = time.time()
+                idx = next((i for i, st in enumerate(plan) if st[0] <= now_s < st[1]), None)
+                if idx is None:
+                    break                               # Ablauf zu Ende
+                if idx != plan_step:
+                    plan_step = idx
+                    action = plan[idx][2]
+                    sys.stdout.write("\a")             # Piepton: naechster Schritt
+                    if action == "kal":
+                        send("c")
+                        current = None
+                    else:
+                        current = Trial(action, now_s)
+                        trials.append(current)
+                settling = now_s - plan[idx][0] < SETTLE_S
+            else:
+                settling = False
             if last_seq is not None:
-                lost += max(0, (d["seq"] - last_seq - 1) % 65536)
+                gap = (d["seq"] - last_seq - 1) % 65536
+                if gap < 1000:          # sonst: ESP32 neu gestartet, Zaehler von vorn
+                    lost += gap
             last_seq = d["seq"]
 
             p, avg = d["p"], d["avg"]
@@ -289,8 +378,10 @@ def main():
             loud = max(avg) >= LOUD_DB
             contrast = max(avg) - min(avg)
             expected = current.expected if current else ""
+            if settling:
+                expected = ""
             hit = ""
-            if current and loud:
+            if current and loud and not settling:
                 current.add(quad, contrast, strength)
                 if expected != "still":
                     hit = "ja" if quad == expected else "nein"
@@ -301,6 +392,13 @@ def main():
             if args.file and args.speed == 0:
                 continue
             out = ["\033[H\033[J", "HeadsUp Sensor-Pod  (v vorne, r rechts, h hinten, l links, 0 still | c kalibrieren, x reset, q ende)\n\n"]
+            if plan and plan_step >= 0:
+                st = plan[plan_step]
+                left_s = st[1] - (time.time() - plan_start)
+                nxt = plan[plan_step + 1][3] if plan_step + 1 < len(plan) else "fertig"
+                total_left = plan[-1][1] - (time.time() - plan_start)
+                out.append(f"  >>> JETZT: {st[3]}   (noch {left_s:4.1f} s)\n      danach: {nxt}\n"
+                           f"      Schritt {plan_step + 1}/{len(plan)}, Test endet in {total_left:4.0f} s\n\n")
             for i in range(3):
                 out.append(f"  {NAMES[i]:<7} {p[i]:5.1f} dB  {bar(p[i])}   1 s: {avg[i]:5.1f}\n")
             arrow = "  -" if bearing is None else f"{bearing:5.0f} Grad"

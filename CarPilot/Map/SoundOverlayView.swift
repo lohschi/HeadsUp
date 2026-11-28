@@ -11,6 +11,9 @@ final class SoundOverlayView: UIView {
     weak var engine: SoundEngine?
     weak var host: SoundMapView?
     var contentInsets: UIEdgeInsets = .zero
+    /// CarPlay: the icon becomes a small black pill with the icon and one word, like the iPhone's Dynamic Island.
+    var showsWords = false
+    private var area: CGRect = .zero
 
     private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
     /// Set at the start of each frame from DisplaySettings: brighter, thicker lights.
@@ -21,6 +24,7 @@ final class SoundOverlayView: UIView {
         let t = engine.time
         let area = bounds.inset(by: safeAreaInsets).inset(by: contentInsets)
         guard area.width > 60, area.height > 60 else { return }
+        self.area = area
         highContrast = DisplaySettings.highContrast(for: traitCollection)
         // "Larger bubbles" makes lights and icons bigger; the clamp keeps them sensible on a small CarPlay screen.
         let scale = clamp(min(area.width, area.height) / 320, 0.7, 1.3) * DisplaySettings.bubbleScale
@@ -110,6 +114,7 @@ final class SoundOverlayView: UIView {
 
     private func drawIcon(_ ctx: CGContext, ev: SoundEvent, center c: CGPoint, radius r: CGFloat, color: UIColor, alpha: CGFloat) {
         guard r > 1 else { return }
+        if showsWords { drawPill(ctx, ev: ev, center: c, radius: r, color: color, alpha: alpha); return }
         ctx.saveGState()
         ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 8, color: UIColor.black.withAlphaComponent(0.3 * alpha).cgColor)
         ctx.setFillColor(cg(color, alpha))
@@ -121,6 +126,32 @@ final class SoundOverlayView: UIView {
         ctx.restoreGState()
         let ink = Palette.ink(for: ev.kind)
         drawSymbol(ev.kind.symbol, center: c, box: r * 1.15, color: ink.withAlphaComponent(alpha))
+    }
+
+    /// Black capsule with the coloured icon and one word, kept inside the screen.
+    private func drawPill(_ ctx: CGContext, ev: SoundEvent, center c: CGPoint, radius r: CGFloat, color: UIColor, alpha: CGFloat) {
+        let h = 2 * r, iconR = r - 4
+        let font = UIFont.systemFont(ofSize: r * 0.95, weight: .semibold)
+        let word = ev.kind.shortLabel as NSString
+        let tw = word.size(withAttributes: [.font: font]).width
+        let w = 4 + 2 * iconR + 7 + tw + r * 0.7
+        var box = CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h)
+        box.origin.x = clamp(box.minX, area.minX + 4, area.maxX - w - 4)
+        box.origin.y = clamp(box.minY, area.minY + 4, area.maxY - h - 4)
+
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: 2), blur: 8, color: UIColor.black.withAlphaComponent(0.35 * alpha).cgColor)
+        ctx.setFillColor(UIColor.black.withAlphaComponent(0.88 * alpha).cgColor)
+        ctx.addPath(UIBezierPath(roundedRect: box, cornerRadius: h / 2).cgPath)
+        ctx.fillPath()
+        ctx.setShadow(offset: .zero, blur: 0, color: nil)
+        let ic = CGPoint(x: box.minX + 4 + iconR, y: box.midY)
+        ctx.setFillColor(cg(color, alpha))
+        ctx.fillEllipse(in: CGRect(x: ic.x - iconR, y: ic.y - iconR, width: 2 * iconR, height: 2 * iconR))
+        ctx.restoreGState()
+        drawSymbol(ev.kind.symbol, center: ic, box: iconR * 1.15, color: Palette.ink(for: ev.kind).withAlphaComponent(alpha))
+        word.draw(at: CGPoint(x: ic.x + iconR + 7, y: box.midY - font.lineHeight / 2),
+                  withAttributes: [.font: font, .foregroundColor: UIColor.white.withAlphaComponent(alpha)])
     }
 
     // MARK: Timing and colour

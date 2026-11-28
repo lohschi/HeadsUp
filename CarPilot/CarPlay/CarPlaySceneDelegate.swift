@@ -135,6 +135,7 @@ final class CarMapViewController: UIViewController {
         let map = SoundMapView(engine: engine)
         // The CarPlay screen is wide and short: look a little further ahead.
         map.cameraDistance = 460
+        map.showsWords = true  // a one-word label next to each icon: CarPlay has no alert panel
         map.lookAhead = 45
         view = map
     }

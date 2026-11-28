@@ -75,6 +75,23 @@ enum SoundKind: String, CaseIterable, Identifiable {
         }
     }
 
+    /// One word for the small label next to the icon on CarPlay.
+    var shortLabel: String {
+        switch self {
+        case .siren: return "Siren"
+        case .train: return "Train"
+        case .screech: return "Brakes"
+        case .horn: return "Horn"
+        case .reversing: return "Reversing"
+        case .bike: return "Bike"
+        case .shout: return "Shout"
+        case .people: return "People"
+        case .turnSignal: return "Indicator"
+        case .chime: return "Chime"
+        case .engineKnock: return "Engine"
+        }
+    }
+
     var urgency: Urgency {
         switch self {
         case .siren, .train, .screech: return .critical

@@ -18,6 +18,10 @@ final class SoundMapView: UIView {
     var contentInsets: UIEdgeInsets = .zero {
         didSet { overlay.contentInsets = contentInsets }
     }
+    /// Show one word next to each sound icon (CarPlay, where there is no alert panel with text).
+    var showsWords = false {
+        didSet { overlay.showsWords = showsWords }
+    }
 
     init(engine: SoundEngine) {
         self.engine = engine

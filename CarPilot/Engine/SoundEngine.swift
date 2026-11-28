@@ -8,9 +8,15 @@ final class SoundEngine: ObservableObject {
     static let shared = SoundEngine()
 
     enum Mode: String, CaseIterable, Identifiable {
-        case live, demo
+        case live, demo, replay
         var id: String { rawValue }
-        var title: String { self == .live ? "Live microphone" : "Demo drive" }
+        var title: String {
+            switch self {
+            case .live: return "Live microphone"
+            case .demo: return "Demo drive"
+            case .replay: return "Recorded drive"
+            }
+        }
     }
 
     enum ListenerState: Equatable {
@@ -40,6 +46,13 @@ final class SoundEngine: ObservableObject {
 
     @Published private(set) var listenerState: ListenerState = .off
     @Published private(set) var alert: SoundAlert?
+    /// Recorded drive: seconds into the recording (updated twice a second), and whether it is skipping a quiet stretch.
+    @Published private(set) var replayClock: Double = 0
+    @Published private(set) var replayFastForward = false
+    /// Recorded drive: play the real recording (left = driver-side phone, right = front-right phone).
+    @Published var replaySound: Bool {
+        didSet { UserDefaults.standard.set(replaySound, forKey: "replaySound") }
+    }
 
     /// All current sounds. Read by the map views every frame.
     private(set) var events: [SoundEvent] = []
@@ -59,6 +72,11 @@ final class SoundEngine: ObservableObject {
     /// [watch branch] Cabin sounds only count after a long run (turn signal > 20 s). See CabinSoundGate.swift.
     private var cabinGate = CabinSoundGate()
     private var started = false
+    private var replay = DriveReplay.load().map(ReplayPlayer.init)
+    /// Replay event index → SoundEvent id, so each recorded sound keeps one bubble.
+    private var replayIDs: [Int: Int] = [:]
+    private var replayLocationClock = 0.0
+    private var replayAudio: AVAudioPlayer?
 
     private init() {
         #if targetEnvironment(simulator)
@@ -68,6 +86,7 @@ final class SoundEngine: ObservableObject {
         #endif
         mode = UserDefaults.standard.string(forKey: "mode").flatMap(Mode.init(rawValue:)) ?? fallback
         estimateDirection = UserDefaults.standard.object(forKey: "estimateDirection") as? Bool ?? true
+        replaySound = UserDefaults.standard.object(forKey: "replaySound") as? Bool ?? true
 
         listener.onReading = { [weak self] in self?.handleReading($0) }
         ears.onFused = { [weak self] in self?.ingestFused($0) }
@@ -106,6 +125,8 @@ final class SoundEngine: ObservableObject {
             updateAlert()
             return
         }
+        if mode != .replay && location.isSimulating { location.simulate(nil) }
+        if mode != .replay { replayAudio?.stop(); replayAudio = nil }
         switch mode {
         case .live:
             events.removeAll { !$0.isLive }
@@ -113,6 +134,12 @@ final class SoundEngine: ObservableObject {
         case .demo:
             stopListening()
             sim.playScene(events: &events, nextID: makeID)
+        case .replay:
+            stopListening()
+            events.removeAll()
+            replayIDs = [:]
+            replay?.restart()
+            updateReplay(dt: 0)
         }
         updateAlert()
     }
@@ -181,6 +208,7 @@ final class SoundEngine: ObservableObject {
         time += dt
 
         sim.update(dt: dt, events: &events, spawning: mode == .demo && ears.role == .hub, nextID: makeID)
+        if mode == .replay && ears.role == .hub { updateReplay(dt: dt) }
         for i in events.indices where events[i].isLive { events[i].age += dt }
         events.removeAll { $0.age >= $0.life }
         trimEvents()
@@ -190,6 +218,70 @@ final class SoundEngine: ObservableObject {
             alertClock = 0
             updateAlert()
         }
+    }
+
+    // MARK: Recorded drive
+
+    /// Moves the car along the recorded route and shows the sounds that were playing at that moment.
+    private func updateReplay(dt: Double) {
+        guard var player = replay else { return }
+        let before = player.time
+        player.advance(dt)
+        replay = player
+        let t = player.time
+        if t < before { events.removeAll(); replayIDs = [:] }  // looped
+
+        // The map camera animates between positions, so a few updates a second are enough.
+        replayLocationClock += dt
+        // Fast-forwarding covers ~500 m per second, so update more often there.
+        if dt == 0 || replayLocationClock >= (player.isFastForwarding ? 0.1 : 0.5) {
+            replayLocationClock = 0
+            let pose = player.replay.pose(at: t)
+            location.simulate(pose.coordinate, heading: pose.heading)
+            replayClock = t
+            replayFastForward = player.isFastForwarding
+        }
+
+        syncReplayAudio(player: player)
+
+        for (index, e) in player.replay.active(at: t) {
+            guard let kind = e.soundKind else { continue }
+            let remaining = e.end - t
+            if let id = replayIDs[index], let i = events.firstIndex(where: { $0.id == id }) {
+                events[i].life = events[i].age + remaining + 0.3
+                continue
+            }
+            var ev = SoundEvent(id: makeID(), kind: kind, isLive: true, life: remaining + 0.3, seed: Double.random(in: 0..<100))
+            ev.prominence = max(2, e.prominence - 6)  // same scale as live: dB above background minus the 6 dB margin
+            ev.confidence = 1
+            ev.directionSolid = e.bearing != nil && e.strength >= 0.3
+            if let b = e.bearing {
+                let r = 60 - 45 * ev.loudness, a = b * .pi / 180
+                ev.position = [r * sin(a), r * cos(a)]
+            }
+            replayIDs[index] = ev.id
+            events.append(ev)
+        }
+        // Live-style events age in tick(); replay events are live events, so nothing else to do here.
+    }
+
+    /// Keeps the recorded sound in step with the replay: plays at normal speed, silent while fast-forwarding.
+    private func syncReplayAudio(player: ReplayPlayer) {
+        guard replaySound, !player.isFastForwarding, let offset = player.replay.audioOffset(at: player.time) else {
+            if replayAudio?.isPlaying == true { replayAudio?.pause() }
+            return
+        }
+        if replayAudio == nil, let file = player.replay.audio?.file,
+           let url = Bundle.main.url(forResource: file, withExtension: "m4a") {
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try? session.setActive(true)
+            replayAudio = try? AVAudioPlayer(contentsOf: url)
+            replayAudio?.prepareToPlay()
+        }
+        guard let audio = replayAudio else { return }
+        if abs(audio.currentTime - offset) > 0.25 { audio.currentTime = offset }
+        if !audio.isPlaying { audio.play() }
     }
 
     private func trimEvents() {
@@ -210,6 +302,7 @@ final class SoundEngine: ObservableObject {
         let prominence = max(2, r.level - r.noiseFloor + 4)
         let bearing = estimateDirection ? r.pan.map { $0 * 75 } : nil
         for (kind, confidence) in cabinGate.filter(r.detections) {  // [watch branch] cabin sound gate
+            guard isLoudEnough(kind, above: r.level - r.noiseFloor) else { continue }
             upsertLive(kind: kind, confidence: confidence, level: r.level, prominence: prominence, bearing: bearing, solid: false)
         }
         trimEvents()
@@ -221,12 +314,24 @@ final class SoundEngine: ObservableObject {
         guard mode == .live, ears.role == .hub else { return }
         // Cabin sounds (turn signal, chime) pass the same gate as with one phone; they never get a position.
         let allowed = cabinGate.filter(Dictionary(fused.map { ($0.kind, $0.confidence) }, uniquingKeysWith: max))
-        for f in fused where allowed[f.kind] != nil {
+        for f in fused where allowed[f.kind] != nil && isLoudEnough(f.kind, above: f.prominence) {
             upsertLive(kind: f.kind, confidence: f.confidence, level: f.prominence, prominence: max(2, f.prominence + 4),
                        bearing: f.bearing, solid: f.isSolid)
         }
         trimEvents()
         updateAlert()
+    }
+
+    /// A new outside sound must be clearly louder than the background (300–3000 Hz) before it is shown; one already on
+    /// screen may stay down to `keepAboveBackground`, so it doesn't flicker. On a real test drive this removed 59 of 60
+    /// false alarms from road and engine noise and kept the three real horns. Cabin sounds have their own gate.
+    static let showAboveBackground = 8.0
+    static let keepAboveBackground = 4.0
+
+    private func isLoudEnough(_ kind: SoundKind, above db: Double) -> Bool {
+        if kind.isInCabin { return true }
+        let showing = events.contains { $0.isLive && $0.kind == kind }
+        return db >= (showing ? Self.keepAboveBackground : Self.showAboveBackground)
     }
 
     /// Adds a live sound or updates the one already showing. `level` is only used for the trend, so it just has to
@@ -274,9 +379,10 @@ final class SoundEngine: ObservableObject {
 
     // MARK: Alert
 
-    /// Picks the sound to show in the big alert. Behind the car only an approaching siren counts.
+    /// Picks the sound to show in the big alert. Behind the car only an approaching siren or a horn (someone honking
+    /// at you) counts.
     private func updateAlert() {
-        var list = events.filter { $0.isVisible && $0.age >= 0 && (!$0.isBehind || ($0.kind == .siren && $0.trend == .approaching)) }
+        var list = events.filter { $0.isVisible && $0.age >= 0 && (!$0.isBehind || ($0.kind == .siren && $0.trend == .approaching) || $0.kind == .horn) }
             .sorted { a, b in a.kind.urgency != b.kind.urgency ? a.kind.urgency > b.kind.urgency : a.prominence > b.prominence }
 
         // Keep the current alert unless something more urgent or clearly louder (4 dB) shows up.

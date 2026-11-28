@@ -58,9 +58,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func refreshButtons(mode: SoundEngine.Mode? = nil) {
         guard let mapTemplate else { return }
         let mode = mode ?? engine.mode
-        let modeButton = CPBarButton(title: mode == .live ? "Live" : "Demo") { [weak self] _ in
+        let titles: [SoundEngine.Mode: String] = [.live: "Live", .demo: "Demo", .replay: "Recorded"]
+        let modeButton = CPBarButton(title: titles[mode] ?? "Live") { [weak self] _ in
             guard let self else { return }
-            self.engine.mode = self.engine.mode == .live ? .demo : .live
+            // Live → Demo → Recorded drive → Live
+            let all = SoundEngine.Mode.allCases
+            self.engine.mode = all[(all.firstIndex(of: self.engine.mode)! + 1) % all.count]
         }
         let soundsButton = CPBarButton(title: "Test") { [weak self] _ in self?.showTestSounds() }
         mapTemplate.leadingNavigationBarButtons = [modeButton]

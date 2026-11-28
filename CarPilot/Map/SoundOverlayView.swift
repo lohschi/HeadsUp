@@ -1,8 +1,9 @@
 import UIKit
 
-/// Draws the sounds on top of the map: a glow on the ground where each sound is, a pop-up bubble with its name,
-/// distance (or loudness) and direction, the car, and a glow on the screen edge facing the sound.
-/// Ported from the browser prototype's canvas code.
+/// Draws the sounds on top of the map: a glow on the ground where each sound is, the car, a glow on the screen edge
+/// facing each sound, and a card that slides in from that same edge. A sound on the left comes in from the left edge,
+/// a sound ahead from the top, a sound behind from the bottom. The louder the sound, the bigger its card.
+/// Sounds without a direction show as a bubble above the car ("around you").
 final class SoundOverlayView: UIView {
     weak var engine: SoundEngine?
     weak var host: SoundMapView?
@@ -26,15 +27,13 @@ final class SoundOverlayView: UIView {
         let around = shown.filter { $0.position == nil }
         let behind = shown.filter { $0.position != nil && $0.isBehind }
 
-        drawEdgeGlow(ctx, events: ahead, t: t)
+        drawEdgeGlow(ctx, events: ahead + behind, t: t)
 
         // Ground spot and ripple where each sound comes from.
-        var spots: [(SoundEvent, CGPoint)] = []
         for ev in ahead {
             guard var p = ev.position else { continue }
             p.y = min(p.y, 400)
             let pt = host.point(forRelative: p)
-            spots.append((ev, pt))
             guard bounds.insetBy(dx: -40, dy: -40).contains(pt) else { continue }
             drawGroundSpot(ctx, at: pt, ev: ev, t: t)
         }
@@ -45,29 +44,176 @@ final class SoundOverlayView: UIView {
 
         drawPuck(ctx, at: car)
 
-        // Pop-ups: the louder (closer) the sound, the bigger the bubble.
-        for (ev, anchor) in spots {
-            let pop = popOf(ev)
-            guard pop > 0.02 else { continue }
-            let s = (0.78 + 0.72 * ev.loudness) * pop * base
-            drawBubble(ctx, ev: ev, anchor: anchor, scale: s, color: colorFor(ev, t: t), grey: false, tail: true, safe: safe)
+        // Cards from the screen edge facing each sound. Most urgent and loudest first, so they get the best spot.
+        let edgeArea = bounds.inset(by: safeAreaInsets).inset(by: contentInsets)
+        let origin = CGPoint(x: clamp(car.x, edgeArea.minX + 1, edgeArea.maxX - 1), y: clamp(car.y, edgeArea.minY + 1, edgeArea.maxY - 1))
+        var placed: [CGRect] = []
+        let directional = (ahead + behind).sorted {
+            $0.kind.urgency != $1.kind.urgency ? $0.kind.urgency > $1.kind.urgency : $0.prominence > $1.prominence
         }
+        for ev in directional {
+            guard let bearing = ev.bearing else { continue }
+            drawEdgeCard(ctx, ev: ev, bearing: bearing, origin: origin, area: edgeArea, base: base, t: t, placed: &placed)
+        }
+
+        // Sounds without a direction: a bubble above the car.
         for (i, ev) in around.enumerated() {
             let pop = popOf(ev)
             guard pop > 0.02 else { continue }
-            let s = (0.78 + 0.72 * ev.loudness) * pop * base
+            let s = (0.9 + 0.9 * ev.loudness) * pop * base
             let anchor = CGPoint(x: car.x, y: car.y - 26 - CGFloat(i) * 54 * s)
             drawBubble(ctx, ev: ev, anchor: anchor, scale: s, color: colorFor(ev, t: t), grey: false, tail: i == 0, safe: safe)
         }
-        // Behind the car: small grey bubbles along the bottom edge, no colour.
-        for (i, ev) in behind.enumerated() {
-            let pop = popOf(ev)
-            guard pop > 0.02, let p = ev.position else { continue }
-            let side: CGFloat = p.x < -1.2 ? -1 : p.x > 1.2 ? 1 : 0
-            let x = clamp(safe.midX + side * safe.width * 0.26 + CGFloat(i) * 8, safe.minX + 52, safe.maxX - 52)
-            drawBubble(ctx, ev: ev, anchor: CGPoint(x: x, y: safe.maxY), scale: 0.8 * pop * base,
-                       color: Palette.muted, grey: true, tail: false, safe: safe)
+    }
+
+    // MARK: Edge cards
+
+    private enum Edge { case top, bottom, left, right }
+
+    /// Where a line from the car in the sound's direction leaves the screen.
+    private func edgeHit(bearing: Double, origin: CGPoint, area: CGRect) -> (Edge, CGPoint) {
+        let a = bearing * .pi / 180
+        let dx = CGFloat(sin(a)), dy = CGFloat(-cos(a))
+        var best: (t: CGFloat, edge: Edge) = (.infinity, .top)
+        if dx < -1e-6 { let t = (area.minX - origin.x) / dx; if t < best.t { best = (t, .left) } }
+        if dx > 1e-6 { let t = (area.maxX - origin.x) / dx; if t < best.t { best = (t, .right) } }
+        if dy < -1e-6 { let t = (area.minY - origin.y) / dy; if t < best.t { best = (t, .top) } }
+        if dy > 1e-6 { let t = (area.maxY - origin.y) / dy; if t < best.t { best = (t, .bottom) } }
+        let p = CGPoint(x: origin.x + dx * best.t, y: origin.y + dy * best.t)
+        return (best.edge, p)
+    }
+
+    private func drawEdgeCard(_ ctx: CGContext, ev: SoundEvent, bearing: Double, origin: CGPoint, area: CGRect,
+                              base: CGFloat, t: Double, placed: inout [CGRect]) {
+        // Slide in over 0.35 s, slide back out at the end.
+        let slideIn = reduceMotion ? 1 : CGFloat(clamp(ev.age / 0.35, 0, 1))
+        let slide = 1 - pow(1 - slideIn, 3)
+        let out = CGFloat(clamp((ev.life - ev.age) / 0.3, 0, 1))
+        guard out > 0.02, slideIn > 0 else { return }
+
+        let name = ev.kind.label.uppercased() as NSString
+        let distance = ev.distance.map { "\(Int($0.rounded())) m" } ?? ev.loudnessWord.lowercased()
+        let sub = "\(Direction.sector(bearing).lowercased()) · \(distance)" as NSString
+
+        // The louder the sound, the bigger the card; never more than ~60% of the width or a third of the height.
+        var s = (0.95 + 1.15 * CGFloat(ev.loudness)) * base
+        func size(_ s: CGFloat) -> CGSize {
+            let nw = name.size(withAttributes: [.font: Fonts.display(20 * s)]).width
+            let dw = sub.size(withAttributes: [.font: Fonts.mono(13 * s)]).width
+            return CGSize(width: 10 * s + 36 * s + 10 * s + max(nw, dw) + 12 * s + 26 * s + 12 * s, height: 50 * s)
         }
+        var sz = size(s)
+        let fit = min(1, area.width * 0.62 / sz.width, area.height * 0.34 / sz.height)
+        if fit < 1 { s *= fit; sz = size(s) }
+
+        let (edge, hit) = edgeHit(bearing: bearing, origin: origin, area: area)
+        var rect: CGRect
+        switch edge {
+        case .left: rect = CGRect(x: area.minX, y: hit.y - sz.height / 2, width: sz.width, height: sz.height)
+        case .right: rect = CGRect(x: area.maxX - sz.width, y: hit.y - sz.height / 2, width: sz.width, height: sz.height)
+        case .top: rect = CGRect(x: hit.x - sz.width / 2, y: area.minY, width: sz.width, height: sz.height)
+        case .bottom: rect = CGRect(x: hit.x - sz.width / 2, y: area.maxY - sz.height, width: sz.width, height: sz.height)
+        }
+        rect.origin.x = clamp(rect.minX, area.minX, area.maxX - rect.width)
+        rect.origin.y = clamp(rect.minY, area.minY, area.maxY - rect.height)
+        // Don't cover another card: move along the edge.
+        for _ in 0..<6 {
+            guard let other = placed.first(where: { $0.insetBy(dx: -4, dy: -4).intersects(rect) }) else { break }
+            switch edge {
+            case .left, .right:
+                rect.origin.y = other.maxY + 6
+                if rect.maxY > area.maxY { rect.origin.y = other.minY - 6 - rect.height }
+            case .top, .bottom:
+                rect.origin.x = other.maxX + 6
+                if rect.maxX > area.maxX { rect.origin.x = other.minX - 6 - rect.width }
+            }
+            rect.origin.x = clamp(rect.minX, area.minX, area.maxX - rect.width)
+            rect.origin.y = clamp(rect.minY, area.minY, area.maxY - rect.height)
+        }
+        placed.append(rect)
+
+        // Slide from beyond the edge.
+        let travel: CGPoint
+        switch edge {
+        case .left: travel = CGPoint(x: -rect.width, y: 0)
+        case .right: travel = CGPoint(x: rect.width, y: 0)
+        case .top: travel = CGPoint(x: 0, y: -rect.height)
+        case .bottom: travel = CGPoint(x: 0, y: rect.height)
+        }
+        let k = (1 - slide) + (1 - out)
+        let body = rect.offsetBy(dx: travel.x * k, dy: travel.y * k)
+
+        let col = colorFor(ev, t: t)
+        let corners: UIRectCorner
+        switch edge {
+        case .left: corners = [.topRight, .bottomRight]
+        case .right: corners = [.topLeft, .bottomLeft]
+        case .top: corners = [.bottomLeft, .bottomRight]
+        case .bottom: corners = [.topLeft, .topRight]
+        }
+        let radius = body.height / 2
+        let shape = UIBezierPath(roundedRect: body, byRoundingCorners: corners, cornerRadii: CGSize(width: radius, height: radius))
+
+        ctx.saveGState()
+        ctx.addPath(UIBezierPath(rect: bounds).cgPath)
+        ctx.clip()
+        ctx.setShadow(offset: CGSize(width: 0, height: 4 * s), blur: 16 * s, color: UIColor.black.withAlphaComponent(0.3).cgColor)
+        ctx.setFillColor(cg(Palette.bubble, 1))
+        ctx.addPath(shape.cgPath)
+        ctx.fillPath()
+        ctx.setShadow(offset: .zero, blur: 0, color: nil)
+
+        // A thick strip in the sound's colour along the screen edge it comes from.
+        let strip: CGRect
+        let sw = 7 * s
+        switch edge {
+        case .left: strip = CGRect(x: body.minX, y: body.minY, width: sw, height: body.height)
+        case .right: strip = CGRect(x: body.maxX - sw, y: body.minY, width: sw, height: body.height)
+        case .top: strip = CGRect(x: body.minX, y: body.minY, width: body.width, height: sw)
+        case .bottom: strip = CGRect(x: body.minX, y: body.maxY - sw, width: body.width, height: sw)
+        }
+        ctx.saveGState()
+        ctx.addPath(shape.cgPath)
+        ctx.clip()
+        ctx.setFillColor(cg(col, pulseOf(ev, t: t)))
+        ctx.fill(strip)
+        ctx.restoreGState()
+
+        ctx.addPath(shape.cgPath)
+        ctx.setStrokeColor(cg(col, highContrast ? 1 : 0.9))
+        ctx.setLineWidth((highContrast ? 3.5 : 2.2) * s)
+        ctx.strokePath()
+
+        // Content, kept clear of the strip.
+        let inset = UIEdgeInsets(top: edge == .top ? sw : 0, left: edge == .left ? sw : 0,
+                                 bottom: edge == .bottom ? sw : 0, right: edge == .right ? sw : 0)
+        let content = body.inset(by: inset)
+        let r = 18 * s
+        let icon = CGPoint(x: content.minX + 10 * s + r, y: content.midY)
+        ctx.setFillColor(cg(col, 1))
+        ctx.fillEllipse(in: CGRect(x: icon.x - r, y: icon.y - r, width: 2 * r, height: 2 * r))
+        drawSymbol(ev.kind.symbol, center: icon, box: 22 * s, color: Palette.ink(for: ev.kind.urgency))
+
+        let nameFont = Fonts.display(20 * s), subFont = Fonts.mono(13 * s)
+        let tx = icon.x + r + 10 * s
+        name.draw(at: CGPoint(x: tx, y: content.midY + 2 * s - nameFont.ascender),
+                  withAttributes: [.font: nameFont, .foregroundColor: Palette.fg.resolvedColor(with: traitCollection)])
+        sub.draw(at: CGPoint(x: tx, y: content.midY + 17 * s - subFont.ascender),
+                 withAttributes: [.font: subFont, .foregroundColor: Palette.muted.resolvedColor(with: traitCollection)])
+
+        // Arrow pointing where the sound is, as seen from the driver's seat.
+        let aw = 26 * s
+        let ax = content.maxX - 12 * s - aw / 2, ay = content.midY
+        ctx.translateBy(x: ax, y: ay)
+        ctx.rotate(by: CGFloat(bearing * .pi / 180))
+        ctx.setFillColor(cg(col, 1))
+        ctx.move(to: CGPoint(x: 0, y: -aw * 0.45))
+        ctx.addLine(to: CGPoint(x: aw * 0.36, y: aw * 0.3))
+        ctx.addLine(to: CGPoint(x: 0, y: aw * 0.12))
+        ctx.addLine(to: CGPoint(x: -aw * 0.36, y: aw * 0.3))
+        ctx.closePath()
+        ctx.fillPath()
+        ctx.restoreGState()
     }
 
     // MARK: Animation helpers

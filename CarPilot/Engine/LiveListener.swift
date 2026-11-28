@@ -38,6 +38,8 @@ final class LiveListener: NSObject {
     private(set) var isStereo = false
     private var wantsStereo = true
     private var observers: [NSObjectProtocol] = []
+    /// One band-pass per input channel, for the loudness meter only (the classifier gets the full sound).
+    private var bandFilters: [BandPass] = []
 
     // MARK: Start / stop
 
@@ -71,9 +73,12 @@ final class LiveListener: NSObject {
         meter.reset(stereo: isStereo, sampleRate: format.sampleRate)
 
         let stereoNow = isStereo
+        // Loudness is measured between 300 and 3000 Hz: horns, sirens and beeps are there, while most engine, tyre
+        // and road rumble is below. Measured on a real drive, this lifts a horn far more clearly above the background.
+        bandFilters = (0..<Int(format.channelCount)).map { _ in BandPass(sampleRate: format.sampleRate) }
         input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
             guard let self, let monoBuffer = Self.downmix(buffer, to: mono) else { return }
-            let power = Self.channelPower(buffer, stereo: stereoNow)
+            let power = self.bandPower(buffer, stereo: stereoNow)
             self.queue.async {
                 self.meter.add(power, frames: Int(monoBuffer.frameLength))
                 analyzer.analyze(monoBuffer, atAudioFramePosition: self.framePosition)
@@ -181,16 +186,17 @@ final class LiveListener: NSObject {
         return out
     }
 
-    /// Mean square of all channels, and of the left and right channel when stereo.
-    private static func channelPower(_ buffer: AVAudioPCMBuffer, stereo: Bool) -> Meter.Power {
+    /// Mean square between 300 and 3000 Hz of all channels, and of the left and right channel when stereo.
+    /// Called only from the microphone tap, which owns `bandFilters`.
+    private func bandPower(_ buffer: AVAudioPCMBuffer, stereo: Bool) -> Meter.Power {
         guard let src = buffer.floatChannelData else { return .init(all: 0, left: 0, right: 0) }
-        let n = Int(buffer.frameLength), channels = Int(buffer.format.channelCount)
-        guard n > 0 else { return .init(all: 0, left: 0, right: 0) }
+        let n = Int(buffer.frameLength), channels = min(Int(buffer.format.channelCount), bandFilters.count)
+        guard n > 0, channels > 0 else { return .init(all: 0, left: 0, right: 0) }
         var sums = [Double](repeating: 0, count: channels)
         for c in 0..<channels {
             var s: Double = 0
-            let p = src[c]
-            for i in 0..<n { let v = Double(p[i]); s += v * v }
+            let p = src[c], filter = bandFilters[c]
+            for i in 0..<n { let v = filter.process(Double(p[i])); s += v * v }
             sums[c] = s / Double(n)
         }
         let all = sums.reduce(0, +) / Double(channels)
@@ -263,4 +269,34 @@ private final class Meter {
     }
 
     private static func db(_ meanSquare: Double) -> Double { 10 * log10(max(meanSquare, 1e-12)) }
+}
+
+/// 300–3000 Hz band-pass: a 2nd-order high-pass at 300 Hz followed by a 2nd-order low-pass at 3000 Hz (RBJ biquads).
+private final class BandPass {
+    private var hp: Biquad, lp: Biquad
+    init(sampleRate: Double) {
+        hp = Biquad(highPass: true, frequency: 300, sampleRate: sampleRate)
+        lp = Biquad(highPass: false, frequency: 3000, sampleRate: sampleRate)
+    }
+    func process(_ x: Double) -> Double { lp.process(hp.process(x)) }
+
+    private struct Biquad {
+        var b0 = 0.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0
+        var x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0
+        init(highPass: Bool, frequency: Double, sampleRate: Double) {
+            let w = 2 * Double.pi * frequency / sampleRate, cosw = cos(w), alpha = sin(w) / (2 * 0.7071)
+            let a0 = 1 + alpha
+            if highPass {
+                b0 = (1 + cosw) / 2 / a0; b1 = -(1 + cosw) / a0; b2 = b0
+            } else {
+                b0 = (1 - cosw) / 2 / a0; b1 = (1 - cosw) / a0; b2 = b0
+            }
+            a1 = -2 * cosw / a0; a2 = (1 - alpha) / a0
+        }
+        mutating func process(_ x: Double) -> Double {
+            let y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            x2 = x1; x1 = x; y2 = y1; y1 = y
+            return y
+        }
+    }
 }

@@ -44,7 +44,7 @@ struct SceneReport: Codable, Equatable {
 /// 16 kHz mono WAV, a JSON schema for the answer, and the key only in the `x-goog-api-key` header, never in the URL.
 /// Note: this sends audio to Google. The sensor's screen says so while a key is set.
 final class GeminiScene {
-    /// Flash-lite answers a 6 s clip in about 1.5 s. (gemini-3.5-flash timed out after 20 s in a test: a thinking
+    /// Flash-lite answers a 3 s clip in about 1.3 s, a 6 s clip in about 1.5 s. (gemini-3.5-flash timed out after 20 s in a test: a thinking
     /// model, too slow for a clip every few seconds.)
     static let models = ["gemini-3.5-flash-lite"]
     static let defaultModel = models[0]

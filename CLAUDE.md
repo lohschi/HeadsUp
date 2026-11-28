@@ -2,6 +2,22 @@
 
 Read this first. It describes what the project is for, what the finished demo must look like, how the pieces fit, and the rules for working in this repo.
 
+## 0. FROZEN: the sensor app and the sensor code are final — don't change them
+
+**The owner declared the sensor side finished (2026-11-28, commit "HeadsUp Sensor: 3 s Gemini clips by default; sensor side frozen").** This is the current final version of the sensor app and the sensor code. **Do not change anything here.** Work only on **Mac 1** and **Mac 2** (see the list below). If a Mac 1 / Mac 2 task seems to need a change in a frozen file, stop and ask the owner first; don't edit it "just a little".
+
+Frozen (no edits, no renames, no moves, no reformatting):
+- `HeadsUpSensor/**`: the HeadsUp Sensor app (microphone + Apple's classifier, live captions, Gemini scene, driving detector, pod link, UI), and its target and build settings in `project.pbxproj`.
+- `Hardware/**`: the ESP32 pod firmware (`Hardware/sensorpod/sensorpod.ino`) and the Python tools; `docs/sensor-pod-ble.md` (the BLE protocol).
+- The files from `CarPilot/` that the sensor app compiles in (they're shared, so editing them changes the sensor too): `CarPilot/Engine/ChimeClassifier.swift`, `EarRole.swift`, `Fusion.swift`, `KeywordSpotter.swift`, `LiveListener.swift`, `PeerLink.swift`, `SensorPodLevels.swift`, `SensorPodLink.swift`, `CarPilot/Model/SoundEvent.swift`, `SoundKind.swift`.
+- What the sensor sends and expects, so the display keeps understanding it: `EarReading`, `PodRelay`, `PodCommand`, the 20-byte BLE packet, the Multipeer service `headsup-ears` with roles `hub` / `ear` and `kind: display`, and the ear's one-display rule.
+
+Open for changes (Mac 1 and Mac 2):
+- **Mac 1:** `HeadsUpMac/**` (surround view `SurroundView.swift`, `SceneReceiver.swift`, the rest of the Mac app), `Tools/demo/mac1.sh`.
+- **Mac 2:** the display side of the HeadsUp app and its screens: `CarPilot/Engine/SoundEngine.swift`, `SceneRelay.swift`, `EarsCoordinator.swift`, `WatchBridge.swift`, `CarPilot/Map/**`, `CarPilot/Phone/**`, `CarPilot/CarPlay/**`, `CarPilot/CarPlayPreview/**`, `CarPilot/Ears/**`, `CarPilot/Watch/**`, `HeadsUpWatch/**`, `Tools/demo/mac2.sh`, and the docs for them (`docs/demo-setup.md`, `docs/scene-relay.md`).
+- If Mac work needs new shared code, put it in a new file under the Mac 2 / Mac 1 folders instead of extending a frozen file.
+- Every commit must still build the **HeadsUpSensor** scheme (it's in the build check below): a Mac 2 change that breaks the sensor build isn't allowed.
+
 ## 1. The goal
 
 **HeadsUp tells deaf and hard-of-hearing people, and older drivers with age-related hearing loss, which important sounds are around them, and where they come from.** A siren, a train horn, screeching tyres, a car horn, a reversing vehicle, a bicycle bell, a shout, people, and in-car sounds (turn signal left on, warning chime, engine knocking).
@@ -74,7 +90,7 @@ The iPhone in the sensor box. `SensorBox.swift`: microphone + Apple's classifier
 
 **Live captions on the sensor**: the on-device speech recognition that `KeywordSpotter` already runs (English and German side by side, `requiresOnDeviceRecognition`) hands its running transcription out through `KeywordSpotter.onTranscription`; `SensorBox` shows the chosen language (Deutsch / English switch, default the iPhone's language; live results carry no confidence, so the language isn't guessed) as a live line plus finished lines, split at pauses over 1.2 s or after 2.5 s without new words. Free, instant, offline, no audio leaves the phone. Console: `[Caption HH:mm:ss] (de-DE) …`. The simulator has no on-device speech models, so captions can only be tried on a real iPhone. `KeywordSpotter` uses `taskHint = .dictation` with punctuation (was `.search`) for this.
 
-**Gemini on the sensor** (`GeminiScene.swift`, `AudioClipBuffer.swift`, `SensorKeychain.swift`): with a key pasted on the sensor's screen (system Paste button or typed; stored in the iPhone's Keychain, never in the repo or defaults), the last 4/6/10/15 s of microphone audio (`LiveListener.onAudio` → ring buffer) go to `gemini-3.5-flash-lite` as 16 kHz WAV, one request per interval, never two at once, a minute's pause after HTTP 429, stop on a refused key. The JSON answer lists **every** sound (label, category, loudness, distance, and a `SoundKind` when it is one), a transcript in the original language, `engine_or_road_noise` and a summary. **Driving** (`DrivingDetector`): engine/road noise in ≥ 60 % of clips over ≥ 100 s of the last 2 min starts it, a minute without stops it; the sounds list keeps running while driving. Console: `[Gemini HH:mm:ss] …`. Tested against the real API (2026-11-28): German speech over engine rumble → "Engine rumble", "Woman speaking", exact transcript, engine yes, 1.5 s; English speech over running water → "Water running", "Man speaking", exact transcript, 1.6 s. `gemini-3.5-flash` timed out (20 s) and was dropped. Gemini's results stay on the sensor for now: the display and Mac 1 still get only Apple's classifier result and the pod levels.
+**Gemini on the sensor** (`GeminiScene.swift`, `AudioClipBuffer.swift`, `SensorKeychain.swift`): with a key pasted on the sensor's screen (system Paste button or typed; stored in the iPhone's Keychain, never in the repo or defaults), the last 3 s (default; 6/10/15 selectable) of microphone audio (`LiveListener.onAudio` → ring buffer) go to `gemini-3.5-flash-lite` as 16 kHz WAV, one request per interval, never two at once, a minute's pause after HTTP 429, stop on a refused key. The JSON answer lists **every** sound (label, category, loudness, distance, and a `SoundKind` when it is one), a transcript in the original language, `engine_or_road_noise` and a summary. **Driving** (`DrivingDetector`): engine/road noise in ≥ 60 % of clips over ≥ 100 s of the last 2 min starts it, a minute without stops it; the sounds list keeps running while driving. Console: `[Gemini HH:mm:ss] …`. Tested against the real API (2026-11-28): German speech over engine rumble → "Engine rumble", "Woman speaking", exact transcript, engine yes, 1.5 s; English speech over running water → "Water running", "Man speaking", exact transcript, 1.6 s; a 3 s clip answers in 1.2–1.3 s (sentences get cut at clip edges, quiet background sounds are dropped more often). `gemini-3.5-flash` timed out (20 s) and was dropped. Gemini's results stay on the sensor for now: the display and Mac 1 still get only Apple's classifier result and the pod levels.
 
 ### Watch app (`HeadsUpWatch/`, target **HeadsUpWatch**, watchOS 10+)
 Alert view, haptic patterns per sound, drive session (physical therapy runtime) and polling. Details: `README-watch.md`.
@@ -104,11 +120,12 @@ See `Hardware/README.md` and `docs/sensor-pod-ble.md`. Key facts:
 ## 5. Working in this repo
 
 - **Only `main`.** The owner wants no other branches. Commit to `main` in small steps with clear messages; don't create branches or PRs unless asked.
-- **Before every commit:** build all three schemes and run fusion-check:
+- **Before every commit:** build all four schemes and run fusion-check:
   ```bash
   xcodebuild -project CarPilot.xcodeproj -scheme CarPilot -destination "generic/platform=iOS Simulator" build CODE_SIGNING_ALLOWED=NO -quiet
   xcodebuild -project CarPilot.xcodeproj -scheme HeadsUpWatch -destination "generic/platform=watchOS Simulator" build CODE_SIGNING_ALLOWED=NO -quiet
   xcodebuild -project CarPilot.xcodeproj -scheme HeadsUpMac -destination "platform=macOS" build CODE_SIGNING_ALLOWED=NO -quiet
+  xcodebuild -project CarPilot.xcodeproj -scheme HeadsUpSensor -destination "generic/platform=iOS Simulator" build CODE_SIGNING_ALLOWED=NO -quiet
   swiftc -o /tmp/fusion-check CarPilot/Engine/Fusion.swift CarPilot/Engine/EarRole.swift CarPilot/Engine/ChimeClassifier.swift CarPilot/Engine/SensorPodLevels.swift CarPilot/Model/SoundKind.swift CarPilot/Model/SoundEvent.swift Tools/fusion-check/main.swift && /tmp/fusion-check
   ```
   Other self-checks: `Tools/alarm-check`, `Tools/scene-check`, `Tools/accuracy` (see their headers / READMEs). `Tools/live-check/listen.swift` listens on the Mac's microphone like the app (classifier, 300–3000 Hz, 8 dB rule) and prints what it hears, for checking a room before a demo.

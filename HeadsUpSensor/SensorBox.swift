@@ -71,7 +71,9 @@ final class SensorBox: ObservableObject {
     @Published var geminiModel: String {
         didSet { UserDefaults.standard.set(geminiModel, forKey: "gemini.model") }
     }
-    static let intervals: [Double] = [4, 6, 10, 15]
+    /// 3 s is the default: an answer about every 3 s (Gemini needs ~1.3 s for a 3 s clip). Longer clips keep
+    /// sentences whole and catch quiet background sounds more reliably.
+    static let intervals: [Double] = [3, 6, 10, 15]
 
     // MARK: Live captions state
 
@@ -121,7 +123,7 @@ final class SensorBox: ObservableObject {
     init() {
         let defaults = UserDefaults.standard
         let interval = defaults.double(forKey: "gemini.interval")
-        geminiInterval = Self.intervals.contains(interval) ? interval : 6
+        geminiInterval = Self.intervals.contains(interval) ? interval : 3
         geminiModel = defaults.string(forKey: "gemini.model").flatMap { GeminiScene.models.contains($0) ? $0 : nil } ?? GeminiScene.defaultModel
         let german = Locale.current.language.languageCode?.identifier == "de"
         captionLocale = defaults.string(forKey: "captions.locale").flatMap { id in Self.captionLocales.contains { $0.0 == id } ? id : nil }

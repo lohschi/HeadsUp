@@ -9,13 +9,17 @@ final class SoundOverlayView: UIView {
     var contentInsets: UIEdgeInsets = .zero
 
     private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
+    /// Set at the start of each frame from DisplaySettings: stronger outlines, brighter glows.
+    private var highContrast = false
 
     override func draw(_ rect: CGRect) {
         guard let engine, let host, let ctx = UIGraphicsGetCurrentContext() else { return }
         let t = engine.time
         let safe = bounds.inset(by: safeAreaInsets).inset(by: contentInsets).insetBy(dx: 8, dy: 8)
         guard safe.width > 40, safe.height > 40 else { return }
-        let base = clamp(safe.width / 520, 0.75, 1.15)
+        highContrast = DisplaySettings.highContrast(for: traitCollection)
+        // "Larger bubbles" scales every bubble; the clamp keeps them on a small CarPlay screen.
+        let base = clamp(safe.width / 520, 0.75, 1.15) * DisplaySettings.bubbleScale
 
         let shown = engine.events.filter { $0.isVisible && $0.age >= 0 }
         let ahead = shown.filter { $0.position != nil && !$0.isBehind }.sorted { ($0.distance ?? 0) > ($1.distance ?? 0) }  // far first, near on top
@@ -108,7 +112,7 @@ final class SoundOverlayView: UIView {
         ctx.saveGState()
         ctx.translateBy(x: p.x, y: p.y)
         ctx.scaleBy(x: 1, y: 0.4)
-        radial(ctx, center: .zero, radius: rad * 1.4, stops: [(0, cg(col, 0.6 * a)), (1, cg(col, 0))])
+        radial(ctx, center: .zero, radius: rad * 1.4, stops: [(0, cg(col, (highContrast ? 0.85 : 0.6) * a)), (1, cg(col, 0))])
         if !reduceMotion {
             let f = CGFloat((t * ev.kind.rippleRate / 2).truncatingRemainder(dividingBy: 1))
             ctx.setStrokeColor(cg(col, (1 - f) * 0.8 * a))
@@ -123,7 +127,7 @@ final class SoundOverlayView: UIView {
         let w = bounds.width, h = bounds.height, cx = w / 2, cy = h / 2
         for ev in events {
             guard let bearing = ev.bearing else { continue }
-            let baseAlpha: CGFloat = ev.kind.urgency == .critical ? 0.4 : 0.18
+            let baseAlpha: CGFloat = (ev.kind.urgency == .critical ? 0.4 : 0.18) * (highContrast ? 1.4 : 1)
             let loud = max(0.25, CGFloat(ev.loudness))
             let a = baseAlpha * loud * clamp(popOf(ev), 0, 1) * pulseOf(ev, t: t)
             let rad = bearing * .pi / 180
@@ -190,8 +194,8 @@ final class SoundOverlayView: UIView {
             ctx.fillPath()
         }
         ctx.addPath(shape.cgPath)
-        ctx.setStrokeColor(cg(ink, grey ? 0.5 : 0.9))
-        ctx.setLineWidth(2 * s)
+        ctx.setStrokeColor(cg(ink, grey ? (highContrast ? 0.85 : 0.5) : (highContrast ? 1 : 0.9)))
+        ctx.setLineWidth((highContrast ? 3.5 : 2) * s)
         ctx.strokePath()
 
         // Icon disc.

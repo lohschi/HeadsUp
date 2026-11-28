@@ -3,6 +3,9 @@ import SwiftUI
 /// The iPhone screen: the sound map and one large, glanceable alert. Side by side in landscape, stacked in portrait.
 struct ContentView: View {
     @EnvironmentObject private var engine: SoundEngine
+    @AppStorage(DisplaySettings.onboardingDoneKey) private var onboardingDone = false
+    @AppStorage(DisplaySettings.highContrastKey) private var highContrast = false
+    @ScaledMetric(relativeTo: .body) private var typeScale: CGFloat = 1
 
     var body: some View {
         GeometryReader { geo in
@@ -11,8 +14,10 @@ struct ContentView: View {
             layout {
                 MapCard()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .frame(height: wide ? nil : geo.size.height * 0.52)
+                    // With very large text the alert needs the room more than the map does.
+                    .frame(height: wide ? nil : geo.size.height * (typeScale > 1.5 ? 0.36 : 0.52))
                 AlertPanel(alert: engine.alert, compact: !wide)
+                    .id(highContrast)  // re-resolve the palette when high contrast is switched
                     .frame(width: wide ? max(300, geo.size.width * 0.38) : nil)
                     .frame(maxHeight: .infinity)
             }
@@ -20,19 +25,23 @@ struct ContentView: View {
             .padding(.vertical, 14)
         }
         .background(Color(Palette.bg).ignoresSafeArea())
+        .fullScreenCover(isPresented: Binding(get: { !onboardingDone }, set: { onboardingDone = !$0 })) {
+            OnboardingView { onboardingDone = true }
+        }
     }
 }
 
 private struct MapCard: View {
     @EnvironmentObject private var engine: SoundEngine
+    @ScaledMetric(relativeTo: .body) private var typeScale: CGFloat = 1
 
     var body: some View {
         ZStack(alignment: .top) {
-            SoundMapRepresentable(engine: engine)
+            SoundMapRepresentable(engine: engine, topInset: 46 * min(typeScale, 1.6))
             HStack(alignment: .top) {
                 HStack(spacing: 8) {
                     (Text("Heads") + Text("Up").foregroundColor(Color(Palette.accent)))
-                        .font(.system(size: 17, weight: .bold)).fontWidth(.condensed)
+                        .font(.system(size: 17 * min(typeScale, 1.6), weight: .bold)).fontWidth(.condensed)
                         .textCase(.uppercase)
                         .kerning(1)
                     StatusPill()
@@ -54,6 +63,7 @@ private struct MapCard: View {
 private struct StatusPill: View {
     @EnvironmentObject private var engine: SoundEngine
     @Environment(\.openURL) private var openURL
+    @ScaledMetric(relativeTo: .caption) private var typeScale: CGFloat = 1
 
     var body: some View {
         let (text, color) = status
@@ -64,9 +74,11 @@ private struct StatusPill: View {
                 Circle().fill(color).frame(width: 7, height: 7)
                 Text(text)
             }
-            .font(.system(size: 11, weight: .semibold))
+            .font(.system(size: 11 * min(typeScale, 1.8), weight: .semibold))
             .textCase(.uppercase)
             .kerning(0.8)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .foregroundStyle(Color(Palette.muted))
         }
         .buttonStyle(.plain)
@@ -87,6 +99,10 @@ private struct StatusPill: View {
 
 private struct ControlsMenu: View {
     @EnvironmentObject private var engine: SoundEngine
+    @AppStorage(DisplaySettings.largerBubblesKey) private var largerBubbles = false
+    @AppStorage(DisplaySettings.highContrastKey) private var highContrast = false
+    @AppStorage(DisplaySettings.onboardingDoneKey) private var onboardingDone = false
+    @ScaledMetric(relativeTo: .caption) private var typeScale: CGFloat = 1
 
     var body: some View {
         Menu {
@@ -94,6 +110,11 @@ private struct ControlsMenu: View {
                 ForEach(SoundEngine.Mode.allCases) { Text($0.title).tag($0) }
             }
             Toggle("Guess direction with iPhone mics", isOn: $engine.estimateDirection)
+            Section("Display") {
+                Toggle("Larger bubbles", isOn: $largerBubbles)
+                Toggle("High contrast", isOn: $highContrast)
+                Button { onboardingDone = false } label: { Label("Show intro again", systemImage: "questionmark.circle") }
+            }
             Section("Test a sound") {
                 ForEach(SoundKind.allCases) { kind in
                     Button { engine.trigger(kind) } label: { Label(kind.label, systemImage: kind.symbol) }
@@ -102,7 +123,7 @@ private struct ControlsMenu: View {
             }
         } label: {
             Text("Menu")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 12 * min(typeScale, 1.8), weight: .semibold))
                 .textCase(.uppercase)
                 .kerning(0.7)
                 .foregroundStyle(Color(Palette.muted))
@@ -110,16 +131,22 @@ private struct ControlsMenu: View {
                 .padding(.vertical, 6)
                 .background(Color(Palette.bubble).opacity(0.88), in: Capsule())
                 .overlay(Capsule().stroke(Color(Palette.line)))
+                .frame(minWidth: 44, minHeight: 44)  // comfortable tap target
+                .contentShape(Rectangle())
         }
     }
 }
 
 struct SoundMapRepresentable: UIViewRepresentable {
     let engine: SoundEngine
+    /// Room for the top bar, which grows with the text size.
+    var topInset: CGFloat = 46
     func makeUIView(context: Context) -> SoundMapView {
         let map = SoundMapView(engine: engine)
-        map.contentInsets = UIEdgeInsets(top: 46, left: 0, bottom: 0, right: 0)  // room for the top bar
+        map.contentInsets = UIEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
         return map
     }
-    func updateUIView(_ uiView: SoundMapView, context: Context) {}
+    func updateUIView(_ uiView: SoundMapView, context: Context) {
+        if uiView.contentInsets.top != topInset { uiView.contentInsets.top = topInset }
+    }
 }

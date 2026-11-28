@@ -105,7 +105,9 @@ struct PodLevelsWire: Codable, Equatable {
 ///
 /// Uses MultipeerConnectivity on the same service type as the phones-as-ears link (`headsup-ears`, already in
 /// NSBonjourServices), with its own peer id and session. The two never mix: ears and the Mac's EarHub only look at
-/// peers with `role: hub`, the relay only at `role: scene-source`. A source takes up to 7 receivers at once.
+/// peers with `role: hub`, the relay only at `role: scene-source`. A source takes up to 7 receivers at once, each in
+/// its own MCSession: one shared session would be a mesh, where Multipeer also tries to link the receivers with each
+/// other and drops them when that fails (seen as connections flapping every couple of seconds).
 /// Callbacks arrive on the main queue.
 final class SceneRelay: NSObject, ObservableObject {
     enum Role: String { case source, mirror, off }
@@ -113,7 +115,7 @@ final class SceneRelay: NSObject, ObservableObject {
     static let serviceType = PeerLink.serviceType
     static let sourceRole = "scene-source"
     static let sendInterval = 0.1
-    private static let maxReceivers = 7   // MCSession allows 8 peers including this one
+    private static let maxReceivers = 7
 
     @Published private(set) var role: Role = .off
     /// Source: names of the receivers. Mirror: the source it is connected to (at most one).
@@ -125,7 +127,10 @@ final class SceneRelay: NSObject, ObservableObject {
     var makeSnapshot: ((_ type: String, _ seq: Int) -> SceneSnapshot)?
 
     private let peerID: MCPeerID
+    /// Mirror: the session with the source.
     private var session: MCSession?
+    /// Source: one session per receiver, by the receiver's peer name.
+    private var receivers: [String: MCSession] = [:]
     private var advertiser: MCNearbyServiceAdvertiser?
     private var browser: MCNearbyServiceBrowser?
     private var timer: Timer?
@@ -157,10 +162,6 @@ final class SceneRelay: NSObject, ObservableObject {
         guard role != self.role else { return }
         stop()
         self.role = role
-        guard role != .off else { return }
-        let session = MCSession(peer: peerID, securityIdentity: nil, encryptionPreference: .required)
-        session.delegate = self
-        self.session = session
         switch role {
         case .source:
             let info = ["role": Self.sourceRole, "sim": Self.isSimulator ? "1" : "0"]
@@ -170,6 +171,9 @@ final class SceneRelay: NSObject, ObservableObject {
             self.advertiser = advertiser
             schedule(every: Self.sendInterval) { [weak self] in self?.broadcast() }
         case .mirror:
+            let session = MCSession(peer: peerID, securityIdentity: nil, encryptionPreference: .required)
+            session.delegate = self
+            self.session = session
             let browser = MCNearbyServiceBrowser(peer: peerID, serviceType: Self.serviceType)
             browser.delegate = self
             browser.startBrowsingForPeers()
@@ -193,6 +197,8 @@ final class SceneRelay: NSObject, ObservableObject {
         advertiser?.stopAdvertisingPeer()
         browser?.stopBrowsingForPeers()
         session?.disconnect()
+        receivers.values.forEach { $0.disconnect() }
+        receivers = [:]
         advertiser = nil
         browser = nil
         session = nil
@@ -206,15 +212,18 @@ final class SceneRelay: NSObject, ObservableObject {
     // MARK: Source
 
     private func broadcast() {
-        guard role == .source, let session, !session.connectedPeers.isEmpty else { return }
-        send(type: "scene", to: session.connectedPeers, reliable: false)
+        let live = receivers.values.filter { !$0.connectedPeers.isEmpty }
+        guard role == .source, !live.isEmpty else { return }
+        send(type: "scene", to: live, reliable: false)
     }
 
-    private func send(type: String, to peers: [MCPeerID], reliable: Bool) {
-        guard let session, let makeSnapshot else { return }
+    private func send(type: String, to sessions: [MCSession], reliable: Bool) {
+        guard let makeSnapshot else { return }
         seq += 1
         guard let data = try? encoder.encode(makeSnapshot(type, seq)) else { return }
-        try? session.send(data, toPeers: peers, with: reliable ? .reliable : .unreliable)
+        for s in sessions where !s.connectedPeers.isEmpty {
+            try? s.send(data, toPeers: s.connectedPeers, with: reliable ? .reliable : .unreliable)
+        }
     }
 
     // MARK: Mirror
@@ -239,8 +248,11 @@ final class SceneRelay: NSObject, ObservableObject {
     }
 
     private func updateConnections() {
-        connectedNames = session?.connectedPeers.map { Self.shortName($0.displayName) }.sorted() ?? []
+        let peers = role == .source ? receivers.values.flatMap(\.connectedPeers) : session?.connectedPeers ?? []
+        connectedNames = peers.map { Self.shortName($0.displayName) }.sorted()
     }
+
+    private func owns(_ session: MCSession) -> Bool { session === self.session || receivers.values.contains { $0 === session } }
 
     /// "iPhone 12 3F2A" → "iPhone 12": the suffix only keeps two phones with the same name apart on the wire.
     static func shortName(_ displayName: String) -> String {
@@ -253,25 +265,26 @@ final class SceneRelay: NSObject, ObservableObject {
 extension SceneRelay: MCSessionDelegate {
     func session(_ session: MCSession, peer peerID: MCPeerID, didChange state: MCSessionState) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, session === self.session else { return }
-            self.updateConnections()
+            guard let self, self.owns(session) else { return }
             switch state {
             case .connected:
                 // The full state at once, reliably, so a new receiver doesn't start empty.
-                if self.role == .source { self.send(type: "hello", to: [peerID], reliable: true) }
+                if self.role == .source { self.send(type: "hello", to: [session], reliable: true) }
             case .notConnected:
                 self.lastSeq[peerID] = nil
+                if self.role == .source, self.receivers[peerID.displayName] === session { self.receivers[peerID.displayName] = nil }
                 if self.role == .mirror { self.invitedAt[peerID] = nil; self.inviteBestSource() }
             default:
                 break
             }
+            self.updateConnections()
         }
     }
 
     func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
         guard let snapshot = try? decoder.decode(SceneSnapshot.self, from: data) else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self, session === self.session else { return }
+            guard let self, self.owns(session) else { return }
             self.receive(snapshot, from: peerID)
         }
     }
@@ -285,8 +298,15 @@ extension SceneRelay: MCNearbyServiceAdvertiserDelegate {
     func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didReceiveInvitationFromPeer peerID: MCPeerID, withContext context: Data?,
                     invitationHandler: @escaping (Bool, MCSession?) -> Void) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, let session = self.session, self.role == .source else { return invitationHandler(false, nil) }
-            invitationHandler(session.connectedPeers.count < Self.maxReceivers, session)
+            guard let self, self.role == .source else { return invitationHandler(false, nil) }
+            // A receiver that rejoins after a drop replaces its old session.
+            let name = peerID.displayName
+            self.receivers.removeValue(forKey: name)?.disconnect()
+            guard self.receivers.count < Self.maxReceivers else { return invitationHandler(false, nil) }
+            let session = MCSession(peer: self.peerID, securityIdentity: nil, encryptionPreference: .required)
+            session.delegate = self
+            self.receivers[name] = session
+            invitationHandler(true, session)
         }
     }
 

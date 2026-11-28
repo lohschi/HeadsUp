@@ -12,7 +12,22 @@ private let log = Logger(subsystem: "de.hackatum.carpilot", category: "keywords"
 ///
 /// Privacy: recognition is only started where it can run entirely on the device (`requiresOnDeviceRecognition`).
 /// Nothing is recorded, stored or sent.
+///
+/// The running transcription is also handed out through `onTranscription` (the HeadsUp Sensor app shows it as live
+/// captions), so speech is recognised once for both.
 final class KeywordSpotter {
+    /// One word or phrase of the running transcription, with its time in seconds from the start of its request.
+    struct Word {
+        let text: String
+        let start: TimeInterval
+        let end: TimeInterval
+    }
+
+    /// Called on the recognition queue (not the main queue) for every partial result: the language (for example
+    /// "de-DE"), all words of the current request so far, and a number that changes when a new request starts (about
+    /// every 45 s, and after a pause). Set it before the microphone starts.
+    var onTranscription: ((_ locale: String, _ words: [Word], _ request: Int) -> Void)?
+
     /// Words that count as a call for help, matched as whole words in the running transcription.
     static let pattern = try! NSRegularExpression(pattern: "\\b(help|hilfe)\\b", options: [.caseInsensitive])
     static let locales = ["en-US", "de-DE"]
@@ -22,12 +37,14 @@ final class KeywordSpotter {
         var request: SFSpeechAudioBufferRecognitionRequest
         var task: SFSpeechRecognitionTask?
         var count = 0
+        var serial = 0
     }
 
     private var channels: [Channel] = []
     private let lock = NSLock()
     private var lastHeard: TimeInterval = 0
     private var restartTimer: Timer?
+    private var nextSerial = 0
 
     /// Whether at least one language is listening.
     var isActive: Bool { lock.withLock { !channels.isEmpty } }
@@ -50,7 +67,8 @@ final class KeywordSpotter {
         for id in Self.locales {
             guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: id)), recognizer.isAvailable,
                   recognizer.supportsOnDeviceRecognition else { continue }
-            made.append(Channel(recognizer: recognizer, request: Self.makeRequest()))
+            nextSerial += 1
+            made.append(Channel(recognizer: recognizer, request: Self.makeRequest(), serial: nextSerial))
         }
         lock.withLock { channels = made }
         log.info("listening for help in: \(made.map(\.recognizer.locale.identifier).joined(separator: ", "), privacy: .public) (on-device only)")
@@ -88,7 +106,9 @@ final class KeywordSpotter {
         let r = SFSpeechAudioBufferRecognitionRequest()
         r.shouldReportPartialResults = true
         r.requiresOnDeviceRecognition = true
-        r.taskHint = .search
+        // Dictation rather than search: the same words are also shown as captions, with punctuation.
+        r.taskHint = .dictation
+        r.addsPunctuation = true
         r.contextualStrings = ["help", "Hilfe"]
         return r
     }
@@ -96,9 +116,17 @@ final class KeywordSpotter {
     private func begin(_ index: Int) {
         guard let channel = lock.withLock({ index < channels.count ? channels[index] : nil }) else { return }
         let request = channel.request
+        let serial = channel.serial
+        let locale = channel.recognizer.locale.identifier
         let task = channel.recognizer.recognitionTask(with: request) { [weak self] result, error in
             guard let self else { return }
             if let result {
+                if let onTranscription = self.onTranscription {
+                    let words = result.bestTranscription.segments.map {
+                        Word(text: $0.substring, start: $0.timestamp, end: $0.timestamp + $0.duration)
+                    }
+                    onTranscription(locale, words, serial)
+                }
                 let text = result.bestTranscription.formattedString
                 let n = Self.pattern.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text))
                 self.lock.withLock {
@@ -129,6 +157,8 @@ final class KeywordSpotter {
                 channels[i].request = Self.makeRequest()
                 channels[i].task = nil
                 channels[i].count = 0
+                nextSerial += 1
+                channels[i].serial = nextSerial
                 return c
             }
             old?.request.endAudio()

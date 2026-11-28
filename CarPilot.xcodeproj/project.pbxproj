@@ -627,7 +627,7 @@
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "HeadsUp Sensor connects to the sensor pod, a small box with three microphones that tells which side a sound comes from. Only loudness levels are sent, never audio.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "HeadsUp Sensor sends what it hears (sound names and loudness, never audio) to the HeadsUp display nearby.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "HeadsUp Sensor listens for sirens, horns and other important sounds. Audio is analysed on this iPhone and never recorded or sent anywhere.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "HeadsUp Sensor listens for people calling for help (\"Help!\", \"Hilfe!\"). Speech is recognised on this iPhone only; nothing is recorded or sent anywhere.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "HeadsUp Sensor shows live captions of what people say and listens for calls for help (\"Help!\", \"Hilfe!\"). Speech is recognised on this iPhone only.";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
@@ -656,7 +656,7 @@
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "HeadsUp Sensor connects to the sensor pod, a small box with three microphones that tells which side a sound comes from. Only loudness levels are sent, never audio.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "HeadsUp Sensor sends what it hears (sound names and loudness, never audio) to the HeadsUp display nearby.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "HeadsUp Sensor listens for sirens, horns and other important sounds. Audio is analysed on this iPhone and never recorded or sent anywhere.";
-				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "HeadsUp Sensor listens for people calling for help (\"Help!\", \"Hilfe!\"). Speech is recognised on this iPhone only; nothing is recorded or sent anywhere.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "HeadsUp Sensor shows live captions of what people say and listens for calls for help (\"Help!\", \"Hilfe!\"). Speech is recognised on this iPhone only.";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;

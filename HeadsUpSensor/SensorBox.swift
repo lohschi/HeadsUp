@@ -2,6 +2,7 @@ import AVFoundation
 import Combine
 import Foundation
 import os
+import Speech
 import UIKit
 
 /// The sensor box: this iPhone's microphone says WHAT a sound is (Apple's on-device classifier), the ESP32 sensor pod
@@ -72,6 +73,28 @@ final class SensorBox: ObservableObject {
     }
     static let intervals: [Double] = [4, 6, 10, 15]
 
+    // MARK: Live captions state
+
+    struct CaptionLine: Identifiable, Equatable {
+        let id = UUID()
+        let time: Date
+        let text: String
+    }
+
+    /// Finished caption lines, newest first (at most 40), and the line being spoken right now.
+    @Published private(set) var captions: [CaptionLine] = []
+    @Published private(set) var liveCaption = ""
+    /// Language of the captions: "de-DE" or "en-US". Live results carry no confidence, so the language is chosen,
+    /// not guessed. Gemini still transcribes any language.
+    @Published var captionLocale: String {
+        didSet {
+            UserDefaults.standard.set(captionLocale, forKey: "captions.locale")
+            if liveCaption.isEmpty == false { commitCaption() }
+            captionRequest = -1
+        }
+    }
+    static let captionLocales = [("de-DE", "Deutsch"), ("en-US", "English")]
+
     private let listener = LiveListener()
     private let link = SensorPodLink()
     private let peers = PeerLink()
@@ -87,12 +110,22 @@ final class SensorBox: ObservableObject {
     private var geminiNext: TimeInterval = 0
     private var geminiPausedUntil: TimeInterval = 0
     private var geminiKeyRefused = false
+    private var captionRequest = -1
+    /// Words of the current request already turned into finished lines.
+    private var captionCommitted = 0
+    private var captionWordCount = 0
+    private var captionUpdated: TimeInterval = 0
+    /// A pause this long between words ends a caption line.
+    private static let captionGap: TimeInterval = 1.2
 
     init() {
         let defaults = UserDefaults.standard
         let interval = defaults.double(forKey: "gemini.interval")
         geminiInterval = Self.intervals.contains(interval) ? interval : 6
         geminiModel = defaults.string(forKey: "gemini.model").flatMap { GeminiScene.models.contains($0) ? $0 : nil } ?? GeminiScene.defaultModel
+        let german = Locale.current.language.languageCode?.identifier == "de"
+        captionLocale = defaults.string(forKey: "captions.locale").flatMap { id in Self.captionLocales.contains { $0.0 == id } ? id : nil }
+            ?? (german ? "de-DE" : "en-US")
     }
 
     /// Name the display shows for this phone.
@@ -141,6 +174,8 @@ final class SensorBox: ObservableObject {
             startMicrophone()
         }
         startGemini()
+        let captionTimer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.captionTick() }
+        RunLoop.main.add(captionTimer, forMode: .common)
         // Keep the display's clock sync fresh in the UI.
         let sync = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             guard let self else { return }
@@ -158,6 +193,10 @@ final class SensorBox: ObservableObject {
         listener.onReading = { [weak self] in self?.handle($0) }
         // Called on the listener's analysis queue; the clip buffer has its own lock.
         listener.onAudio = { [clips] in clips.append($0) }
+        // Live captions from the on-device speech recognition that also spots "Help!" (called on its own queue).
+        listener.keywords.onTranscription = { [weak self] locale, words, request in
+            DispatchQueue.main.async { self?.handleTranscription(locale: locale, words: words, request: request) }
+        }
         listener.onRestart = { [weak self] result in
             switch result {
             case .success: self?.microphone = .on
@@ -212,6 +251,66 @@ final class SensorBox: ObservableObject {
 
         guard peers.clockSynced else { return }
         peers.send(pod: PodRelay(deviceID: DeviceIdentity.id, name: Self.name, hubTime: peers.hubTime, packet: packet.encoded()))
+    }
+
+    // MARK: Live captions
+
+    /// Whether on-device speech recognition can run for the caption language.
+    var captionsStatus: String? {
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .denied, .restricted: return "Speech recognition is off: allow it in Settings › HeadsUp Sensor"
+        case .notDetermined: return "Waiting for speech recognition permission"
+        default: break
+        }
+        guard let r = SFSpeechRecognizer(locale: Locale(identifier: captionLocale)), r.supportsOnDeviceRecognition else {
+            return "On-device recognition isn't available for this language on this iPhone"
+        }
+        return nil
+    }
+
+    private func handleTranscription(locale: String, words: [KeywordSpotter.Word], request: Int) {
+        guard locale == captionLocale else { return }
+        if request != captionRequest {
+            // A new recognition request starts with an empty transcription: finish the old line first.
+            commitCaption()
+            captionRequest = request
+            captionCommitted = 0
+        }
+        captionWordCount = words.count
+        captionUpdated = PeerLink.now
+        guard captionCommitted < words.count else { liveCaption = ""; return }
+        // Split the words not yet committed at pauses; every group but the last is a finished line.
+        var groups: [[KeywordSpotter.Word]] = [[]]
+        for (i, w) in words[captionCommitted...].enumerated() {
+            if i > 0, let prev = groups.last?.last, w.start - prev.end > Self.captionGap { groups.append([]) }
+            groups[groups.count - 1].append(w)
+        }
+        for group in groups.dropLast() {
+            addCaption(group.map(\.text).joined(separator: " "))
+            captionCommitted += group.count
+        }
+        liveCaption = groups.last?.map(\.text).joined(separator: " ") ?? ""
+    }
+
+    /// A line also ends after 2.5 s without new words.
+    private func captionTick() {
+        guard !liveCaption.isEmpty, PeerLink.now - captionUpdated > 2.5 else { return }
+        commitCaption()
+    }
+
+    private func commitCaption() {
+        guard !liveCaption.isEmpty else { return }
+        addCaption(liveCaption)
+        liveCaption = ""
+        captionCommitted = captionWordCount
+    }
+
+    private func addCaption(_ text: String) {
+        let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !line.isEmpty else { return }
+        captions.insert(CaptionLine(time: Date(), text: line), at: 0)
+        if captions.count > 40 { captions.removeLast(captions.count - 40) }
+        Self.log("(\(captionLocale)) \(line)", tag: "Caption")
     }
 
     // MARK: Gemini

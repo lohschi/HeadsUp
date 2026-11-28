@@ -19,6 +19,32 @@ struct SensorBoxView: View {
                     row(displayText, ok: box.displayConnected && box.displaySynced)
                 }
 
+                card("Live captions (on this iPhone)") {
+                    Picker("Language", selection: $box.captionLocale) {
+                        ForEach(SensorBox.captionLocales, id: \.0) { Text($0.1).tag($0.0) }
+                    }
+                    .pickerStyle(.segmented)
+                    if let status = box.captionsStatus {
+                        Text(status).foregroundStyle(.orange)
+                    }
+                    if box.liveCaption.isEmpty && box.captions.isEmpty && box.captionsStatus == nil {
+                        Text("Waiting for speech…").font(.system(size: 22, weight: .semibold)).foregroundStyle(.secondary)
+                    }
+                    if !box.liveCaption.isEmpty {
+                        Text(box.liveCaption)
+                            .font(.system(size: 28, weight: .bold))
+                            .accessibilityLabel("Speaking now: \(box.liveCaption)")
+                    }
+                    ForEach(Array(box.captions.prefix(4).enumerated()), id: \.element.id) { index, line in
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(line.text).font(.system(size: index == 0 && box.liveCaption.isEmpty ? 24 : 18, weight: .medium))
+                            Spacer(minLength: 8)
+                            Text(line.time.formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .foregroundStyle(index == 0 && box.liveCaption.isEmpty ? .primary : .secondary)
+                    }
+                }
+
                 if box.geminiKeySet {
                     Label(box.drivingText, systemImage: box.driving.isDriving ? "car.fill" : "car")
                         .font(.system(size: 20, weight: .bold))
@@ -48,7 +74,7 @@ struct SensorBoxView: View {
                         }
                     }
 
-                    card("Speech") {
+                    card("Speech (Gemini)") {
                         if box.transcripts.isEmpty {
                             Text("No speech yet").foregroundStyle(.secondary)
                         }

@@ -10,7 +10,10 @@ struct SoundEvent: Identifiable {
 
     /// Position relative to the driver in metres: x to the right, y forward.
     /// Nil when the direction is unknown (a single microphone cannot tell).
-    var position: SIMD2<Double>?
+    var position: SIMD2<Double>? {
+        // Cabin sounds (turn signal, chime, engine) come from inside the car: never place them on the map.
+        didSet { if kind.isInCabin && position != nil { position = nil } }
+    }
     /// Demo only: movement in metres per second, and whether the sound stays put on the ground while the car drives on.
     var velocity: SIMD2<Double> = .zero
     var fixedToGround = false

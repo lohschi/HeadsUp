@@ -64,6 +64,8 @@ final class LiveListener: NSObject {
         request.windowDuration = Self.windowDuration(for: request, preferred: 1.0)
         request.overlapFactor = 0.5
         try analyzer.add(request, withObserver: self)
+        // [watch branch] Our own Create ML chime model, only when it is bundled. See ChimeClassifier.swift.
+        if let chime = ChimeClassifier.makeRequest() { try? analyzer.add(chime, withObserver: self) }
         self.analyzer = analyzer
         framePosition = 0
         meter.reset(stereo: isStereo, sampleRate: format.sampleRate)

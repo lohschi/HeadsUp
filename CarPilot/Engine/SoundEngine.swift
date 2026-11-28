@@ -54,6 +54,8 @@ final class SoundEngine: ObservableObject {
     private var alertClock = 0.0
     private var nextID = 1
     private var lastTopID: Int?
+    /// [watch branch] Cabin sounds only count after a long run (turn signal > 20 s). See CabinSoundGate.swift.
+    private var cabinGate = CabinSoundGate()
     private var started = false
 
     private init() {
@@ -187,7 +189,7 @@ final class SoundEngine: ObservableObject {
         guard mode == .live else { return }
         let prominence = max(2, r.level - r.noiseFloor + 4)
 
-        for (kind, confidence) in r.detections {
+        for (kind, confidence) in cabinGate.filter(r.detections) {  // [watch branch] cabin sound gate
             if let i = events.firstIndex(where: { $0.isLive && $0.kind == kind }) {
                 var ev = events[i]
                 let dt = max(ev.age - ev.lastHeard, 0.2)

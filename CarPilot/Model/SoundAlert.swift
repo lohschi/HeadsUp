@@ -27,7 +27,9 @@ struct SoundAlert: Equatable {
         isLive = ev.isLive
         bearing = ev.bearing.map { $0.rounded() }
 
-        if let deg = ev.bearing {
+        if ev.kind.isInCabin {
+            whereLine = "Inside the car"  // cabin sounds (watch branch)
+        } else if let deg = ev.bearing {
             whereLine = "\(Direction.sector(deg)) · \(Direction.clock(deg)) o'clock"
         } else {
             whereLine = "Direction unknown"
@@ -37,18 +39,19 @@ struct SoundAlert: Equatable {
         if let d = ev.distance { detail.append("\(Int(d.rounded())) m") } else { detail.append(ev.loudnessWord) }
         detail.append(ev.trend.text(live: ev.isLive))
         if ev.isLive && ev.bearing != nil { detail.append("direction approx.") }
-        detailLine = detail.joined(separator: " · ")
+        detailLine = ev.kind.cabinDetail ?? detail.joined(separator: " · ")
 
         hint = ev.kind.hint(ev.trend)
 
         self.others = others.map { o in
-            let place = o.bearing.map { "\(Direction.clock($0)) o'clock" } ?? "nearby"
+            let place = o.kind.isInCabin ? "in the car" : o.bearing.map { "\(Direction.clock($0)) o'clock" } ?? "nearby"
             return Other(id: o.id, kind: o.kind, text: "\(o.kind.label) · \(place)")
         }
     }
 
     /// Short to long, for CarPlay, which picks the longest that fits.
     var titleVariants: [String] {
+        if kind.isInCabin { return ["\(title) · inside the car", title] }
         guard let deg = bearing else { return ["\(title) nearby", title] }
         return ["\(title) · \(whereLine)", "\(title) · \(Direction.clock(deg)) o'clock", title]
     }

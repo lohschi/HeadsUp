@@ -226,7 +226,8 @@ final class SoundEngine: ObservableObject {
 
         // The map camera animates between positions, so a few updates a second are enough.
         replayLocationClock += dt
-        if dt == 0 || replayLocationClock >= 0.5 {
+        // Fast-forwarding covers ~500 m per second, so update more often there.
+        if dt == 0 || replayLocationClock >= (player.isFastForwarding ? 0.1 : 0.5) {
             replayLocationClock = 0
             let pose = player.replay.pose(at: t)
             location.simulate(pose.coordinate, heading: pose.heading)

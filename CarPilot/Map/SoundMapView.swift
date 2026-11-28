@@ -82,7 +82,11 @@ final class SoundMapView: UIView {
         cameraRevision = engine.location.revision
         let center = coordinate(forRelative: [0, lookAhead])
         let camera = MKMapCamera(lookingAtCenter: center, fromDistance: cameraDistance, pitch: cameraPitch, heading: engine.location.heading)
-        mapView.setCamera(camera, animated: animated)
+        // Glide between nearby positions, but jump on big moves (replay fast-forward or looping, a first GPS fix far away),
+        // so the camera doesn't fly across the city while the car is drawn somewhere else.
+        let current = mapView.camera.centerCoordinate
+        let jump = MKMapPoint(current).distance(to: MKMapPoint(center)) > 40  // GPS moves < 40 m per update even on the motorway
+        mapView.setCamera(camera, animated: animated && !jump)
     }
 
     // MARK: Projection

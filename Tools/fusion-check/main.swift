@@ -1,5 +1,5 @@
 // Self-check for CarPilot/Engine/Fusion.swift with made-up readings. Run from the repo root:
-//   swiftc -o /tmp/fusion-check CarPilot/Engine/Fusion.swift CarPilot/Engine/EarRole.swift \
+//   swiftc -o /tmp/fusion-check CarPilot/Engine/Fusion.swift CarPilot/Engine/EarRole.swift CarPilot/Engine/ChimeClassifier.swift \
 //     CarPilot/Model/SoundKind.swift CarPilot/Model/SoundEvent.swift Tools/fusion-check/main.swift && /tmp/fusion-check
 import Foundation
 

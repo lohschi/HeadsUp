@@ -8,12 +8,14 @@ struct CarPilotApp: App {
 
     init() {
         SoundEngine.shared.start()
+        WatchBridge.shared.start()  // Apple Watch alerts
     }
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environmentObject(engine)
+                .watchSetupPrompt()  // explains notifications once, when a watch is paired
         }
     }
 }

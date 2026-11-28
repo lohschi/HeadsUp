@@ -56,6 +56,8 @@ final class SoundEngine: ObservableObject {
     private var alertClock = 0.0
     private var nextID = 1
     private var lastTopID: Int?
+    /// [watch branch] Cabin sounds only count after a long run (turn signal > 20 s). See CabinSoundGate.swift.
+    private var cabinGate = CabinSoundGate()
     private var started = false
 
     private init() {
@@ -207,7 +209,7 @@ final class SoundEngine: ObservableObject {
         guard mode == .live, ears.role == .hub else { return }
         let prominence = max(2, r.level - r.noiseFloor + 4)
         let bearing = estimateDirection ? r.pan.map { $0 * 75 } : nil
-        for (kind, confidence) in r.detections {
+        for (kind, confidence) in cabinGate.filter(r.detections) {  // [watch branch] cabin sound gate
             upsertLive(kind: kind, confidence: confidence, level: r.level, prominence: prominence, bearing: bearing, solid: false)
         }
         trimEvents()
@@ -217,7 +219,9 @@ final class SoundEngine: ObservableObject {
     /// Several phones: direction from comparing how loud each phone hears the sound.
     private func ingestFused(_ fused: [FusedSound]) {
         guard mode == .live, ears.role == .hub else { return }
-        for f in fused {
+        // Cabin sounds (turn signal, chime) pass the same gate as with one phone; they never get a position.
+        let allowed = cabinGate.filter(Dictionary(fused.map { ($0.kind, $0.confidence) }, uniquingKeysWith: max))
+        for f in fused where allowed[f.kind] != nil {
             upsertLive(kind: f.kind, confidence: f.confidence, level: f.prominence, prominence: max(2, f.prominence + 4),
                        bearing: f.bearing, solid: f.isSolid)
         }

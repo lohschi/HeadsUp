@@ -23,10 +23,41 @@ enum Trend {
 }
 
 /// The sounds CarPilot shows. Each maps to one or more labels of Apple's built-in sound classifier.
+///
+/// The last three are sounds inside the car that deaf and older drivers often miss. They have no position on the map
+/// (`isInCabin`) and only count once they keep going for a while, see `CabinSoundGate`.
 enum SoundKind: String, CaseIterable, Identifiable {
     case siren, train, screech, horn, reversing, bike, shout, people
+    case turnSignal, chime, engineKnock
 
     var id: String { rawValue }
+
+    /// Sounds from inside the car. They never get a direction or a spot on the map; they show as "around you".
+    var isInCabin: Bool {
+        switch self {
+        case .turnSignal, .chime, .engineKnock: return true
+        default: return false
+        }
+    }
+
+    /// Cabin sounds only count after they have been heard this long without a pause (seconds).
+    /// A turn signal ticks during every turn, so only a long run means it was left on.
+    var minimumRun: Double? {
+        switch self {
+        case .turnSignal: return 20
+        case .chime: return 3
+        case .engineKnock: return 4
+        default: return nil
+        }
+    }
+
+    /// Longest pause that still counts as the same run. The classifier does not catch every tick.
+    var maximumGap: Double {
+        switch self {
+        case .turnSignal: return 3
+        default: return 2.5
+        }
+    }
 
     var label: String {
         switch self {
@@ -38,6 +69,9 @@ enum SoundKind: String, CaseIterable, Identifiable {
         case .bike: return "Bicycle bell"
         case .shout: return "Shout"
         case .people: return "People"
+        case .turnSignal: return "Turn signal on"
+        case .chime: return "Warning chime"
+        case .engineKnock: return "Engine knocking"
         }
     }
 
@@ -45,6 +79,7 @@ enum SoundKind: String, CaseIterable, Identifiable {
         switch self {
         case .siren, .train, .screech: return .critical
         case .horn, .reversing, .bike, .shout, .people: return .high
+        case .turnSignal, .chime, .engineKnock: return .high
         }
     }
 
@@ -59,6 +94,9 @@ enum SoundKind: String, CaseIterable, Identifiable {
         case .bike: return "bicycle"
         case .shout: return "megaphone.fill"
         case .people: return "person.2.fill"
+        case .turnSignal: return "arrowshape.left.arrowshape.right.fill"
+        case .chime: return "bell.and.waves.left.and.right.fill"
+        case .engineKnock: return "engine.combustion.fill"
         }
     }
 
@@ -73,6 +111,9 @@ enum SoundKind: String, CaseIterable, Identifiable {
         case .bike: return 2.0
         case .shout: return 2.2
         case .people: return 1.6
+        case .turnSignal: return 1.5
+        case .chime: return 1.8
+        case .engineKnock: return 2.0
         }
     }
 
@@ -87,6 +128,10 @@ enum SoundKind: String, CaseIterable, Identifiable {
         case .bike: return 82
         case .shout: return 86
         case .people: return 80
+        // Cabin sounds have no distance: this is simply how loud they are inside the car.
+        case .turnSignal: return 77
+        case .chime: return 81
+        case .engineKnock: return 79
         }
     }
 
@@ -101,6 +146,9 @@ enum SoundKind: String, CaseIterable, Identifiable {
         case .bike: return "Cyclist close by. Check your blind spot"
         case .shout: return "Someone is shouting. Slow down"
         case .people: return "People nearby. Watch for pedestrians"
+        case .turnSignal: return "Indicator still on? Switch it off"
+        case .chime: return "Check seatbelts, doors and warning lights"
+        case .engineKnock: return "Ease off. Have the engine checked soon"
         }
     }
 
@@ -116,14 +164,30 @@ enum SoundKind: String, CaseIterable, Identifiable {
         case .bike: return ["bicycle_bell"]
         case .shout: return ["shout", "yell", "screaming", "children_shouting"]
         case .people: return ["crowd", "chatter", "cheering"]
+        case .turnSignal: return ["tick", "tick_tock", "click"]
+        // "seatbelt_chime" comes from our own Create ML model (ChimeClassifier), not from Apple's classifier.
+        case .chime: return ["beep", "chime", ChimeClassifier.chimeLabel]
+        case .engineKnock: return ["engine_knocking"]
         }
     }
 
     /// Classifier confidence needed before the sound is shown. Critical sounds show earlier.
     var minConfidence: Double {
+        // Cabin sounds must also keep going for a while (`minimumRun`), so a lower confidence is safe.
+        if isInCabin { return self == .engineKnock ? 0.5 : 0.4 }
         switch urgency {
         case .critical: return 0.45
         case .high: return 0.6
+        }
+    }
+
+    /// Second line of the alert for cabin sounds, instead of distance and trend.
+    var cabinDetail: String? {
+        switch self {
+        case .turnSignal: return "Ticking for over 20 s"
+        case .chime: return "Keeps chiming"
+        case .engineKnock: return "Knocking from the engine"
+        default: return nil
         }
     }
 

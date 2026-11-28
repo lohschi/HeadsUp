@@ -4,6 +4,7 @@ import Foundation
 /// so the app can be shown without real sirens and tested in the CarPlay simulator.
 ///
 /// The car drives forward at about 13 m/s. Cross streets come every 110 m and a railway runs 50 m to the right.
+/// Cabin sounds (turn signal, chime, engine knocking) have no position: they stay with the car until they end.
 struct DemoSimulator {
     static let block = 110.0
     static let railX = 50.0
@@ -14,12 +15,14 @@ struct DemoSimulator {
     /// Random sounds per minute on a calm city drive.
     private let rates: [(SoundKind, Double)] = [
         (.horn, 1.5), (.bike, 1), (.shout, 0.5), (.people, 0.8), (.siren, 0.5), (.screech, 0.2), (.train, 0.3), (.reversing, 0.3),
+        (.turnSignal, 0.1), (.chime, 0.1), (.engineKnock, 0.08),
     ]
 
     private(set) var t = 0.0
     private(set) var carY = 0.0
     private(set) var ambient = 62.0
     private var sirenIn = 0.0
+    private var turnSignalIn = 0.0
     private var nextScene = 50.0
 
     var speed: Double { baseSpeed * (1 + 0.06 * sin(t * 0.13)) }
@@ -34,6 +37,7 @@ struct DemoSimulator {
     }
 
     func make(_ kind: SoundKind, id: Int) -> SoundEvent {
+        if kind.isInCabin { return makeCabin(kind, id: id) }
         var pos = SIMD2<Double>(0, 0), vel = SIMD2<Double>(0, 0), ground = false, life = 3.0
         switch kind {
         case .siren:
@@ -55,10 +59,25 @@ struct DemoSimulator {
             pos = [side() * rand(6, 10), rand(4, 22)]; ground = true; life = 2
         case .people:
             pos = [side() * rand(6, 9), rand(8, 30)]; ground = true; life = 3.5
+        case .turnSignal, .chime, .engineKnock:
+            break  // handled by makeCabin
         }
         let d = (pos.x * pos.x + pos.y * pos.y).squareRoot()
         return SoundEvent(id: id, kind: kind, isLive: false, position: pos, velocity: vel, fixedToGround: ground,
                           life: life, distance: d, previousDistance: d, seed: Double.random(in: 0..<100))
+    }
+
+    /// A sound inside the car. The demo shows it as if it had already passed `CabinSoundGate` (for example the
+    /// turn signal has been ticking for 20 s), so it appears right away.
+    private func makeCabin(_ kind: SoundKind, id: Int) -> SoundEvent {
+        let life: Double
+        switch kind {
+        case .turnSignal: life = 10
+        case .chime: life = 7
+        default: life = 6
+        }
+        return SoundEvent(id: id, kind: kind, isLive: false, position: nil, life: life, distance: nil,
+                          seed: Double.random(in: 0..<100))
     }
 
     /// Moves the car and every demo sound. Spawns random sounds and replays the scene only when `spawning` is on.
@@ -70,7 +89,14 @@ struct DemoSimulator {
 
         for i in events.indices where !events[i].isLive {
             var ev = events[i]
-            guard var p = ev.position else { continue }
+            guard var p = ev.position else {
+                // Cabin sound: no distance, just how loud it is in the car.
+                ev.age += dt
+                let db = ev.kind.demoDB + 1.0 * sin(ev.age * 2 + ev.seed)
+                ev.prominence = ev.age < 0 ? -1 : db - (ambient + threshold)
+                events[i] = ev
+                continue
+            }
             p.x += ev.velocity.x * dt
             p.y += (ev.velocity.y - (ev.fixedToGround ? sp : 0)) * dt
             ev.position = p
@@ -97,6 +123,10 @@ struct DemoSimulator {
                 events.append(s)
             }
         }
+        if turnSignalIn > 0 {
+            turnSignalIn -= dt
+            if turnSignalIn <= 0 { events.append(make(.turnSignal, id: nextID())) }
+        }
 
         // Never more than two sounds on screen at once.
         let busy = events.filter { !$0.isLive && $0.isVisible && $0.age < $0.life }.count >= 2
@@ -104,11 +134,13 @@ struct DemoSimulator {
         for (kind, perMinute) in rates where Double.random(in: 0..<1) < perMinute / 60 * dt {
             if kind.urgency == .critical && (kind == .siren || kind == .train)
                 && events.contains(where: { $0.kind.urgency == .critical && $0.age < $0.life }) { continue }
+            if kind.isInCabin && events.contains(where: { $0.kind.isInCabin && $0.age < $0.life }) { continue }
             events.append(make(kind, id: nextID()))
         }
     }
 
     /// The scripted scene: a train on the right, people on the left, then an ambulance from behind.
+    /// After the driver pulls over for the ambulance, the turn signal is left on.
     mutating func playScene(events: inout [SoundEvent], nextID: () -> Int) {
         events.removeAll { !$0.isLive }
         var train = make(.train, id: nextID())
@@ -118,6 +150,7 @@ struct DemoSimulator {
         events.append(train)
         events.append(people)
         sirenIn = 13
+        turnSignalIn = 37
         nextScene = 50
     }
 }

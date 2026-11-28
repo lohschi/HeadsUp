@@ -157,9 +157,6 @@ private struct GeneralSettings: View {
     var body: some View {
         Form {
             Toggle("Listening", isOn: Binding(get: { !model.paused }, set: { model.paused = !$0 }))
-            Picker("Show alerts in", selection: $model.corner) {
-                ForEach(OverlayCorner.allCases) { Text($0.title).tag($0) }
-            }
             Toggle("Show a small dot while listening", isOn: $model.showListeningDot)
             VStack(alignment: .leading) {
                 Slider(value: $model.sensitivity, in: 0...1) {
@@ -167,7 +164,7 @@ private struct GeneralSettings: View {
                 } minimumValueLabel: { Text("Clear sounds").font(.caption) } maximumValueLabel: { Text("Faint sounds").font(.caption) }
             }
             Button("Show a test alert") { model.showTestAlert() }
-            Text("Alerts appear as small cards above every app, also in full screen. They never take focus and disappear on their own: after 5 s for minor sounds, 8 s for important ones and 15 s for urgent ones.")
+            Text("A small circle pops up at the edge of the screen in the direction of the sound: the top edge is ahead, the bottom edge is behind you, the sides are left and right. A sound behind you on the right shows in the bottom-right corner. Without a direction it shows at the top middle. Circles float above every app, also in full screen, never take focus, and fade out on their own: after 5 s for minor sounds, 8 s for important ones and 15 s for urgent ones.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .formStyle(.grouped)

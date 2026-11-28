@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// How much a sound matters to someone who can't hear it. Drives colour, how long the card stays and the order.
+/// How much a sound matters to someone who can't hear it. Drives colour, how long the pop-up stays and the order.
 enum Urgency: String, Codable, CaseIterable, Comparable {
     case info, important, urgent
 
@@ -15,7 +15,7 @@ enum Urgency: String, Codable, CaseIterable, Comparable {
         }
     }
 
-    /// Seconds the card stays on screen after the sound was last heard.
+    /// Seconds the pop-up stays on screen after the sound was last heard.
     var holdTime: TimeInterval {
         switch self {
         case .urgent: return 15

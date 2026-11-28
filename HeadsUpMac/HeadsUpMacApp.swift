@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// HeadsUp for Mac: listens for sounds around a deaf or hard-of-hearing person at their computer and shows a calm
-/// card in the corner of the screen, above every app, with what it was and where it came from.
+/// HeadsUp for Mac: listens for sounds around a deaf or hard-of-hearing person at their computer and pops up a small
+/// circle at the edge of the screen in the direction of the sound, above every app, with what it was.
 /// It lives in the menu bar only (no Dock icon).
 @main
 struct HeadsUpMacApp: App {
@@ -31,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.start()
         overlay = OverlayController(model: model)
         if CommandLine.arguments.contains("--test-alerts") {
-            for i in 0..<3 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4 * Double(i)) { self.model.showTestAlert() } }
+            for i in 0..<4 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4 * Double(i)) { self.model.showTestAlert() } }
         }
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {

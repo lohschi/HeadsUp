@@ -1,6 +1,12 @@
 # HeadsUp for Mac: a sound overlay for your desk
 
-HeadsUp for Mac listens around a deaf or hard-of-hearing person while they work at the Mac. When something worth knowing happens, a small calm card appears in the corner of the screen, above every app and also over full-screen apps. The card says what the sound was and where it came from: the doorbell, a smoke alarm, someone calling you, a dog barking. Typing, music, videos and fans are filtered out.
+HeadsUp for Mac listens around a deaf or hard-of-hearing person while they work at the Mac. When something worth knowing happens, a small circle pops up at the edge of the screen **in the direction of the sound**, above every app and also over full-screen apps. The circle shows what it was (icon and name): the doorbell, a smoke alarm, someone calling you, a dog barking. Typing, music, videos and fans are filtered out. There are no notifications.
+
+The screen works as a map seen from above, with you in the middle:
+- The top edge is ahead and the bottom edge is behind you.
+- The left and right edges are left and right of you.
+- A dog barking behind you on the right pops up in the bottom-right corner. Someone calling from your left pops up at the middle of the left edge.
+- A sound without a direction shows at the top middle with "Around you".
 
 It lives in the menu bar (ear icon). There is no Dock icon and no window that takes focus.
 
@@ -16,7 +22,7 @@ microphone (built-in, USB array, or file)
    │
    ├─ direction: microphone array (SRP-PHAT)  or  iPhones as ears (loudness)  or  none
    │
-   └─► overlay card: colour + icon + text + arrow, disappears on its own
+   └─► pop-up circle at that spot on the screen edge: colour + icon + name, fades out on its own
 ```
 
 | File | What it does |
@@ -27,7 +33,7 @@ microphone (built-in, USB array, or file)
 | `HeadsUpMac/GeminiJudge.swift` | Gemini `generateContent` call with inline 16 kHz WAV and a JSON schema |
 | `HeadsUpMac/ArrayDirection.swift` | Direction from a microphone array (SRP-PHAT) |
 | `HeadsUpMac/EarHub.swift` | iPhones as extra microphones (same protocol as the iPhone app's multi-phone mode) |
-| `HeadsUpMac/OverlayPanel.swift` | The click-through floating panel and the cards |
+| `HeadsUpMac/OverlayPanel.swift` | The click-through full-screen panel, direction → screen position, the pop-up circles |
 | `HeadsUpMac/MenuViews.swift` | Menu bar menu and Settings |
 | `HeadsUpMac/Keychain.swift` | Stores the Gemini key in the login Keychain |
 
@@ -36,9 +42,9 @@ microphone (built-in, USB array, or file)
 1. Build and run the **HeadsUpMac** scheme (My Mac). It is signed to run locally, so no team is needed.
 2. Allow the microphone when macOS asks. If you rebuild, macOS may ask again.
 3. Click the ear in the menu bar, then **Settings… › Gemini**. Paste the API key and choose **Save in Keychain**. The status line should say "Key works".
-4. Use **Test alert** in the menu to see the cards. **Settings › General** moves them to another corner.
+4. Use **Test alert** in the menu to see the pop-ups. Each press shows another sample: doorbell on the left, smoke alarm behind, someone calling ahead right, dog behind right, phone without a direction.
 
-The overlay can't be clicked; clicks go through to the app below. Cards stay 5 s for minor sounds, 8 s for important ones and 15 s for urgent ones, counted from the last time the sound was heard. At most three cards show at once. Nothing blinks; cards fade in and out, and with Reduce Motion they only fade. A small green dot shows that HeadsUp is listening (it can be turned off).
+The pop-ups can't be clicked; clicks go through to the app below. A circle stays 5 s for minor sounds, 8 s for important ones and 15 s for urgent ones, counted from the last time the sound was heard. If the sound moves, the circle glides along the edge with it. At most four show at once; a circle that would cover another one moves a little towards the middle. Nothing blinks. Circles fade in and out, and with Reduce Motion they only fade and jump instead of gliding. The colour is red for urgent and amber for important. A tiny green dot in the top-right corner shows that HeadsUp is listening (it can be turned off).
 
 ## Gemini: what is sent, when, and what it costs
 
@@ -97,7 +103,7 @@ Launch options, for example in the scheme's Arguments or from Terminal:
 | --- | --- |
 | `--listen-file <path>` | Feeds a recording through the same processing in real time, instead of the microphone. Multi-channel files test the array. |
 | `--log` | Prints every alert, every filtered sound and the classifier's top labels |
-| `--test-alerts` | Shows three sample cards at launch |
+| `--test-alerts` | Shows four sample pop-ups at launch |
 | `--snapshot <png>` | Renders the overlay to a PNG after 4.5 s (screenshots without Screen Recording permission) |
 
 ## What was verified
@@ -105,9 +111,9 @@ Launch options, for example in the scheme's Arguments or from Terminal:
 - **Built** with Xcode 26.4 (macOS 14+ target). The iOS and watch targets still build.
 - **Recordings (`--listen-file`, ESC-50 clips):**
   - A dog bark produced "Dog barking", on-device.
-  - Keyboard typing produced no card.
+  - Keyboard typing produced no pop-up.
   - A siren rendered onto a simulated 5-channel ReSpeaker array from 250° produced "Siren · Left", 250°.
-- **Overlay:** rendered with `--snapshot`. It showed colour, icon, text and the arrow; the urgent card had a warning sign.
+- **Overlay:** rendered with `--snapshot`. Each pop-up sat at the right edge spot: behind right (135°) in the bottom-right corner, 250° on the left just below the middle, behind (180°) at the bottom middle, ahead right (40°) near the top right, no direction at the top middle.
 - **iPhones as ears:** the real iOS app on the iPhone simulator, set to Ear at "Front left", found the Mac hub, connected, and sent readings, which arrived as "Left of you".
 
 **Not verified yet:**
@@ -119,7 +125,7 @@ Launch options, for example in the scheme's Arguments or from Terminal:
 
 ## Known limits
 
-- One direction at a time: the microphones point at the loudest sound. With two sounds at once, only the newest card follows the arrow.
+- One direction at a time: the microphones point at the loudest sound. With two sounds at once, only the newest circle follows it.
 - A stereo mic can't tell ahead from behind.
 - The iPhone direction is coarse and needs calibration.
 - Gemini adds about 1–2 s for non-urgent sounds and needs internet. Every request costs a little and counts against your quota.

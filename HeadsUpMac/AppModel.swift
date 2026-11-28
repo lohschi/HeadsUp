@@ -15,19 +15,6 @@ enum DirectionMode: String, CaseIterable, Identifiable {
     }
 }
 
-enum OverlayCorner: String, CaseIterable, Identifiable {
-    case topRight, topLeft, bottomRight, bottomLeft
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .topRight: return "Top right"
-        case .topLeft: return "Top left"
-        case .bottomRight: return "Bottom right"
-        case .bottomLeft: return "Bottom left"
-        }
-    }
-}
-
 enum KeyStatus: Equatable {
     case missing, unchecked, checking, ok, rejected(String), failed(String)
 
@@ -47,7 +34,7 @@ enum KeyStatus: Equatable {
 ///
 /// Flow: the microphone's on-device classifier proposes a sound → small rules (confidence, how long it lasts) →
 /// Gemini listens to a 3.5 s clip and decides whether it is worth telling the user, and what exactly it is →
-/// the overlay shows one calm card with a direction from the microphone array or the iPhones.
+/// the overlay pops up a small circle at the screen edge in the direction found by the microphone array or the iPhones.
 /// Without a key, or when Gemini can't be reached, the on-device result is used directly.
 final class AppModel: ObservableObject {
     // MARK: Settings
@@ -80,10 +67,7 @@ final class AppModel: ObservableObject {
     @Published var sensitivity = UserDefaults.standard.object(forKey: "sensitivity") as? Double ?? 0.5 {
         didSet { UserDefaults.standard.set(sensitivity, forKey: "sensitivity") }
     }
-    @Published var corner = OverlayCorner(rawValue: UserDefaults.standard.string(forKey: "corner") ?? "") ?? .topRight {
-        didSet { UserDefaults.standard.set(corner.rawValue, forKey: "corner") }
-    }
-    /// A small dot in the overlay corner while HeadsUp listens, so the user knows it is on.
+    /// A small dot in the top-right corner while HeadsUp listens, so the user knows it is on.
     @Published var showListeningDot = UserDefaults.standard.object(forKey: "showListeningDot") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showListeningDot, forKey: "showListeningDot") }
     }
@@ -438,8 +422,8 @@ final class AppModel: ObservableObject {
         let alert = MacAlert(id: UUID(), category: category, title: title, urgency: urgency, place: place, firstHeard: now,
                              lastHeard: now, count: 1, decidedBy: decidedBy, reason: reason)
         alerts.insert(alert, at: 0)
-        // At most three cards; the least urgent, oldest goes first.
-        while alerts.count > 3 {
+        // At most four circles; the least urgent, oldest goes first.
+        while alerts.count > 4 {
             if let i = alerts.indices.min(by: { (alerts[$0].urgency, alerts[$0].lastHeard) < (alerts[$1].urgency, alerts[$1].lastHeard) }) {
                 alerts.remove(at: i)
             }
@@ -460,7 +444,7 @@ final class AppModel: ObservableObject {
     private func onTick() {
         let now = Date()
         // Follow a moving sound with the arrow while it is still heard. The microphones give one direction for
-        // the loudest sound, so only the most recently heard card follows it.
+        // the loudest sound, so only the most recently heard circle follows it.
         if let i = alerts.indices.filter({ alerts[$0].decidedBy != "Test" }).max(by: { alerts[$0].lastHeard < alerts[$1].lastHeard }),
            now.timeIntervalSince(alerts[i].lastHeard) < 1.5 {
             alerts[i].place = merged(alerts[i].place, currentPlace())
@@ -480,13 +464,14 @@ final class AppModel: ObservableObject {
         fflush(stdout)
     }
 
-    /// Shows a sample card, for trying out the overlay and its position.
+    /// Shows a sample pop-up, for trying out the overlay and the direction mapping.
     func showTestAlert() {
         let samples: [(SoundCategory, String, Urgency, SoundPlace)] = [
-            (.doorbell, "Doorbell", .important, SoundPlace(bearing: 250, confidence: 0.8, distance: "another room", source: "test")),
-            (.alarm, "Smoke alarm", .urgent, SoundPlace(bearing: 160, confidence: 0.7, distance: "another room", source: "test")),
-            (.voice, "Someone calling you", .important, SoundPlace(bearing: 95, confidence: 0.6, distance: "in the room", source: "test")),
-            (.dog, "Dog barking", .info, SoundPlace(bearing: nil, distance: "outside")),
+            (.doorbell, "Doorbell", .important, SoundPlace(bearing: 270, confidence: 0.8, distance: "another room", source: "test")),
+            (.alarm, "Smoke alarm", .urgent, SoundPlace(bearing: 180, confidence: 0.7, distance: "another room", source: "test")),
+            (.voice, "Someone calling you", .important, SoundPlace(bearing: 40, confidence: 0.6, distance: "in the room", source: "test")),
+            (.dog, "Dog barking", .important, SoundPlace(bearing: 135, confidence: 0.8, distance: "outside", source: "test")),
+            (.phone, "Phone ringing", .important, SoundPlace(bearing: nil, distance: "in the room")),
         ]
         let s = samples[testIndex % samples.count]
         testIndex += 1
@@ -494,7 +479,7 @@ final class AppModel: ObservableObject {
         let now = Date()
         alerts.insert(MacAlert(id: UUID(), category: s.0, title: s.1, urgency: s.2, place: s.3, firstHeard: now, lastHeard: now,
                                count: 1, decidedBy: "Test", reason: nil), at: 0)
-        if alerts.count > 3 { alerts.removeLast() }
+        if alerts.count > 4 { alerts.removeLast() }
     }
 
     // MARK: Key

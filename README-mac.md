@@ -30,6 +30,7 @@ microphone (built-in, USB array, or file)
 | `HeadsUpMac/HeadsUpMacApp.swift` | Menu bar app, settings window, launch options |
 | `HeadsUpMac/AppModel.swift` | Decides what to show: on-device candidates, asking Gemini, rate limits, fallbacks, expiry |
 | `HeadsUpMac/AlarmPatternDetector.swift` | Recognises fire (temporal-3), CO (temporal-4), steady beeping and low-battery chirps from their rhythm |
+| `HeadsUpMac/SceneBaseline.swift` | Learns which sounds are usual where you are, so steady background stops popping up |
 | `HeadsUpMac/AudioListener.swift` | Input device choice (CoreAudio), levels, background noise, classifier, rolling 6 s buffer |
 | `HeadsUpMac/GeminiJudge.swift` | Gemini `generateContent` call with inline 16 kHz WAV and a JSON schema |
 | `HeadsUpMac/ArrayDirection.swift` | Direction from a microphone array (SRP-PHAT) |
@@ -37,6 +38,7 @@ microphone (built-in, USB array, or file)
 | `HeadsUpMac/OverlayPanel.swift` | The click-through full-screen panel, direction → screen position, the pop-up circles |
 | `HeadsUpMac/MenuViews.swift` | Menu bar menu and Settings |
 | `HeadsUpMac/Keychain.swift` | Stores the Gemini key in the login Keychain |
+| `Tools/scene-check/` | Builds bar / library / walk-in / office test recordings for the learned baseline |
 | `Tools/alarm-check/main.swift` | Command-line check of the alarm detector on synthetic alarms, look-alikes and ESC-50 |
 
 ## Run it
@@ -48,6 +50,21 @@ microphone (built-in, USB array, or file)
 4. Use **Test alert** in the menu to see the pop-ups. Each press shows another sample: doorbell on the left, smoke alarm behind, someone calling ahead right, dog behind right, phone without a direction.
 
 The pop-ups can't be clicked; clicks go through to the app below. A circle stays 5 s for minor sounds, 8 s for important ones and 15 s for urgent ones, counted from the last time the sound was heard. If the sound moves, the circle glides along the edge with it. At most four show at once; a circle that would cover another one moves a little towards the middle. Nothing blinks. Circles fade in and out, and with Reduce Motion they only fade and jump instead of gliding. The colour is red for urgent and amber for important. Fire and CO alarms are the exception (see below). A tiny green dot in the top-right corner shows that HeadsUp is listening (it can be turned off).
+
+## Learning what is usual here
+
+In a bar, an open office or on the underground, people talk all the time; that chatter isn't news. In a library or at
+home, one person speaking is. HeadsUp learns which sounds are usual **where you are right now** and stops showing them,
+while anything new still shows.
+
+- For every sound the classifier knows, HeadsUp tracks how much of the last couple of minutes it was present and how loud the room was while it was.
+- **Usual here** = present at least 25 % of the last ~2 minutes **and** going on just before (most of the 10 s before the last 2.5 s). So after a conversation ends, the next remark counts as new again right away.
+- A usual sound still shows when it **stands out**: at least 9 dB louder than it usually is here, for example someone talking right next to you in a bar.
+- **A new place:** when the mix of sounds or the background level changes a lot and stays that way for 8 s, HeadsUp learns fast for 30 s, so walking into a café causes one pop-up, not a stream of them. The first 20 s after launch work as before.
+- **Never learned away:** alarms (fire, CO, smoke battery, others), sirens, screams, glass, bangs, a crying baby, running water. They also never count as a "new place".
+- Usual sounds are not sent to Gemini at all (saves requests). Gemini gets one sentence about the place with each clip ("Usual background here: speech 89 % of the time…"), so it can judge what stands out.
+- Without Gemini, ordinary speech used to be ignored always. Now it shows when it is unusual for the place (the library), and is hidden where it is usual (the bar).
+- The menu shows what is usual here ("Usual here, not shown: speech") with a **Relearn** button. It can be turned off under Settings › General › Learn which sounds are normal here.
 
 ## Fire and CO alarms: the emergency level
 
@@ -166,7 +183,15 @@ xcrun swiftc -O -o /tmp/alarm-check Tools/alarm-check/main.swift HeadsUpMac/Alar
   - **All 2,000 ESC-50 recordings:** none of the 50 categories set off fire or CO. Steady beeping (Gemini decides) showed up for alarm clocks, as expected, and also for clock ticks, crickets, an engine and a pig. A first version of the battery rule (two chirps) fired on wind, clicks and knocks, so it now needs three evenly spaced chirps.
   - In the full app (`--listen-file`): fire alarm → emergency 8 s after the first beep, CO alarm → emergency, microwave → nothing.
 
+- **Learned baseline** (recordings from `Tools/scene-check`, on device, no Gemini):
+  - Bar: chatter learned within about 20 s and hidden after that. Shown: knock, someone talking right next to you ("20 dB louder than usual here"), fire alarm (emergency).
+  - Library: a quiet voice showed ("not usual here").
+  - Walking from quiet into a bar: one "Someone talking" on entering, the new place recognised and learned about 20 s later, a knock still shown after that.
+  - Office: a conversation showed, was learned, and a remark 20 s after it ended showed again.
+  - Tuning: the first version needed 40 s to notice a new place, and kept the first circle alive the whole time. A steady bar once counted as a "new place" because of label flicker. An office remark after a conversation was hidden at first. All are fixed, and the runs above are the final ones.
+
 **Not verified yet:**
+- The learned baseline in real places, and with Gemini's place sentence.
 - A real smoke or CO alarm in a room (only synthetic ones).
 - The Gemini check of an alarm while the Mac plays audio.
 - A real microphone array.
@@ -183,3 +208,5 @@ xcrun swiftc -O -o /tmp/alarm-check Tools/alarm-check/main.swift HeadsUpMac/Alar
 - Sounds from the Mac's speakers can still slip through when HeadsUp can't tell they are media.
 - The overlay shows on the screen with the menu bar only.
 - Any iPhone in range that is set to Ear can join; there is no pairing code yet.
+- "Stands out" compares the whole loudness, not one sound's. A knock during chatter can make the chatter count as louder for a moment.
+- An alarm starting can briefly look like a new place (relearning starts). Alarms themselves are never affected.

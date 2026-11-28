@@ -135,6 +135,13 @@ struct MenuContent: View {
         VStack(alignment: .leading, spacing: 4) {
             Label(geminiLine, systemImage: "sparkles").font(.caption)
             Label(directionLine, systemImage: "location.north.line").font(.caption)
+            if model.learnScene {
+                HStack(alignment: .firstTextBaseline) {
+                    Label(sceneLine, systemImage: "building.2").font(.caption)
+                    Spacer()
+                    Button("Relearn") { model.relearnScene() }.controlSize(.small)
+                }
+            }
             if let note = model.lastGeminiNote {
                 Text(note).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
             }
@@ -143,6 +150,12 @@ struct MenuContent: View {
                     .font(.caption2).foregroundStyle(.secondary).lineLimit(2)
             }
         }
+    }
+
+    private var sceneLine: String {
+        let names = model.usualHere.map { $0.label.replacingOccurrences(of: "_", with: " ") }
+        if model.sceneLearningFast { return names.isEmpty ? "Learning this place…" : "Learning this place: \(names.joined(separator: ", "))" }
+        return names.isEmpty ? "Nothing constant here: every sound counts" : "Usual here, not shown: \(names.joined(separator: ", "))"
     }
 
     private var geminiLine: String {
@@ -220,6 +233,9 @@ private struct GeneralSettings: View {
         Form {
             Toggle("Listening", isOn: Binding(get: { !model.paused }, set: { model.paused = !$0 }))
             Toggle("Show a small dot while listening", isOn: $model.showListeningDot)
+            Toggle("Learn which sounds are normal here", isOn: $model.learnScene)
+            Text("Background that keeps going (chatter in a café, an office printer) stops popping up after a minute or two. New sounds, and usual ones that get much louder, still show. Alarms, sirens, screams, glass, bangs, a crying baby and running water are never learned away.")
+                .font(.caption).foregroundStyle(.secondary)
             VStack(alignment: .leading) {
                 Slider(value: $model.sensitivity, in: 0...1) {
                     Text("Sensitivity")

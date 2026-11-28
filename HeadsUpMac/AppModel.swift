@@ -73,6 +73,11 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(showListeningDot, forKey: "showListeningDot") }
     }
 
+    /// Learn which sounds are normal where the user is, and stop showing them (see SceneBaseline).
+    @Published var learnScene = UserDefaults.standard.object(forKey: "learnScene") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(learnScene, forKey: "learnScene"); if learnScene { scene.reset() } }
+    }
+
     // MARK: State
 
     @Published private(set) var audioStatus = AudioListener.Status()
@@ -91,6 +96,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var topLabels: [(String, Double)] = []
     /// "Dismiss alarm (2 min)": no fire or CO pop-up until then. If the alarm is still sounding afterwards, it comes back.
     @Published private(set) var alarmSnoozedUntil: Date?
+    /// What SceneBaseline learned as usual here, for the menu.
+    @Published private(set) var usualHere: [(label: String, presence: Double)] = []
+    @Published private(set) var sceneLearningFast = true
 
     var emergency: MacAlert? { alerts.first { $0.urgency == .emergency } }
 
@@ -122,6 +130,10 @@ final class AppModel: ObservableObject {
     /// Gemini said a fire/CO pattern came from the computer's own audio: don't ask again for a minute while it plays.
     private var alarmFromMedia: [SoundCategory: Date] = [:]
     private var alarmConfirming: Set<SoundCategory> = []
+    let scene = SceneBaseline()
+    /// Levels of the last second, for the peak that SceneBaseline compares against.
+    private var recentLevels: [(time: Date, level: Double)] = []
+    private var recentPeak: Double { recentLevels.map(\.level).max() ?? level }
 
     init() {
         // --no-keychain: test runs without the Keychain prompt that every new ad-hoc build triggers.
@@ -233,6 +245,9 @@ final class AppModel: ObservableObject {
     private func levelChanged(_ level: Double, _ floor: Double) {
         self.level = level
         noiseFloor = floor
+        let now = Date()
+        recentLevels.append((now, level))
+        recentLevels.removeAll { now.timeIntervalSince($0.time) > 1 }
         if earHub.running { earHub.addMacLevel(level: level, floor: floor) }
     }
 
@@ -257,6 +272,15 @@ final class AppModel: ObservableObject {
 
     private func classified(_ labels: [String: Double]) {
         topLabels = labels.sorted { $0.value > $1.value }.prefix(4).map { ($0.key, $0.value) }
+        if learnScene {
+            scene.update(labels: labels, peak: recentPeak, floor: noiseFloor)
+            let usual = scene.usualLabels()
+            if usual.map(\.label) != usualHere.map(\.label) {
+                Self.log("usual here now: " + (usual.isEmpty ? "nothing" : usual.map { "\($0.label) \(Int($0.presence * 100)) %" }.joined(separator: ", ")))
+            }
+            usualHere = usual
+            sceneLearningFast = scene.isLearningFast
+        }
         if level - noiseFloor > 6, !topLabels.isEmpty {
             Self.log("heard " + topLabels.map { "\($0.0) \(Int($0.1 * 100))%" }.joined(separator: ", ")
                      + String(format: " (%.0f dB above background)", level - noiseFloor))
@@ -284,7 +308,7 @@ final class AppModel: ObservableObject {
         // A loud sound the classifier has no useful name for: let Gemini have a listen.
         let prominence = level - noiseFloor
         let top = labels.max { $0.value < $1.value }?.key ?? "silence"
-        if found.isEmpty, prominence >= 25 - sensitivity * 10, !Self.boringLabels.contains(top),
+        if found.isEmpty, prominence >= 25 - sensitivity * 10, !Self.boringLabels.contains(top), !isUsualHere(top),
            now.timeIntervalSince(lastLoudUnknown) > 10, alerts.allSatisfy({ now.timeIntervalSince($0.lastHeard) > 3 }) {
             lastLoudUnknown = now
             if geminiReady && inFlight == nil {
@@ -300,12 +324,36 @@ final class AppModel: ObservableObject {
         "wind_noise_microphone", "speech", "singing", "humming", "whistling",
     ]
 
+    private func assessment(_ label: String) -> SceneBaseline.Assessment {
+        learnScene ? scene.assess(label: label, peak: recentPeak) : .warmingUp
+    }
+
+    private func isUsualHere(_ label: String) -> Bool {
+        if case .usual = assessment(label) { return true }
+        return false
+    }
+
     private func candidate(_ category: SoundCategory, confidence: Double, label: String) {
         let now = Date()
         // A fire or CO alarm is already showing: its beeps are part of it, not a second pop-up.
         if category == .alarm || category == .appliance, let i = alerts.firstIndex(where: { $0.urgency == .emergency }) {
             alerts[i].lastHeard = now
             return
+        }
+        // Part of the usual background here (chatter in a bar, the office printer): not news, and not worth a
+        // Gemini request. Checked before keeping a circle alive, so a circle from the first moments in a new place
+        // fades once the place is learned.
+        // A usual sound that is much louder than usual (someone talking right next to you) still counts.
+        let verdict = assessment(label)
+        if case .usual(let presence) = verdict {
+            noteIgnored(label.replacingOccurrences(of: "_", with: " "), reason: "Usual here: heard \(Int(presence * 100)) % of the last minutes")
+            return
+        }
+        let sceneNote: String
+        switch verdict {
+        case .standsOut(let by): sceneNote = String(format: ", %.0f dB louder than usual here", by)
+        case .unusual where learnScene: sceneNote = ", not usual here"
+        default: sceneNote = ""
         }
         // Already showing it: keep it alive and update the direction.
         if let i = alerts.firstIndex(where: { $0.category == category }) {
@@ -342,13 +390,15 @@ final class AppModel: ObservableObject {
             if category.defaultUrgency == .urgent && confidence >= 0.8 {
                 show(category: category, title: category.title, urgency: .urgent, decidedBy: "On device", reason: "\(label) \(Int(confidence * 100)) %")
             }
-            askGemini(about: category, hint: "\(label) (\(Int(confidence * 100)) % sure)", localConfidence: confidence)
-        } else if category == .voice && label == "speech" {
-            // Without Gemini, ordinary speech nearby (or from a video) would pop up all day. Only shouting counts.
-            noteIgnored("Speech", reason: "On device: ordinary speech is only shown when Gemini is on")
+            askGemini(about: category, hint: "\(label) (\(Int(confidence * 100)) % sure\(sceneNote))", localConfidence: confidence)
+        } else if category == .voice && label == "speech" && verdict == .warmingUp {
+            // Without Gemini and without a learned baseline, ordinary speech nearby (or from a video) would pop up
+            // all day. Only shouting counts.
+            noteIgnored("Speech", reason: "On device: ordinary speech is only shown when Gemini is on or HeadsUp has learned this place")
         } else {
+            // With a learned baseline, speech that gets here is unusual for this place (a quiet library) or stands out.
             show(category: category, title: category.title, urgency: category.defaultUrgency, decidedBy: "On device",
-                 reason: "\(label) \(Int(confidence * 100)) %")
+                 reason: "\(label) \(Int(confidence * 100)) %\(sceneNote)")
         }
     }
 
@@ -418,7 +468,7 @@ final class AppModel: ObservableObject {
             let result: Result<GeminiVerdict, Error>
             do {
                 result = .success(try await judge.judge(samples: clip.samples, sampleRate: clip.sampleRate, localHint: hint,
-                                                        outputPlaying: true, key: key, model: model))
+                                                        outputPlaying: true, scene: nil, key: key, model: model))
             } catch {
                 result = .failure(error)
             }
@@ -477,13 +527,14 @@ final class AppModel: ObservableObject {
             Self.log("asking Gemini (\(self.model)) about \(hint)")
             let playing = AudioDevices.isOutputPlaying()
             let model = self.model
+            let place = self.learnScene ? self.scene.description() : nil
             self.callTimes.append(Date())
             self.callsThisHour = self.callTimes.count
             Task {
                 let result: Result<GeminiVerdict, Error>
                 do {
                     result = .success(try await self.judge.judge(samples: clip.samples, sampleRate: clip.sampleRate, localHint: hint,
-                                                                  outputPlaying: playing, key: key, model: model))
+                                                                  outputPlaying: playing, scene: place, key: key, model: model))
                 } catch {
                     result = .failure(error)
                 }
@@ -594,6 +645,13 @@ final class AppModel: ObservableObject {
     }
 
     func clearAlerts() { alerts.removeAll() }
+
+    /// "Relearn this place": forget the learned background, for example after moving to another room.
+    func relearnScene() {
+        scene.reset()
+        usualHere = []
+        Self.log("scene baseline reset")
+    }
 
     /// `--log`: print alerts and filtered sounds to standard output, for testing.
     private static let logging = CommandLine.arguments.contains("--log")

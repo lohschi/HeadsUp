@@ -79,13 +79,14 @@ final class GeminiJudge {
         }
     }
 
-    func judge(samples: [Float], sampleRate: Double, localHint: String?, outputPlaying: Bool, key: String, model: String) async throws -> GeminiVerdict {
+    func judge(samples: [Float], sampleRate: Double, localHint: String?, outputPlaying: Bool, scene: String? = nil,
+               key: String, model: String) async throws -> GeminiVerdict {
         guard let wav = Self.wav16k(samples: samples, sampleRate: sampleRate) else { throw GeminiError.badResponse("could not encode audio") }
         let body: [String: Any] = [
             "contents": [[
                 "role": "user",
                 "parts": [
-                    ["text": Self.prompt(localHint: localHint, outputPlaying: outputPlaying)],
+                    ["text": Self.prompt(localHint: localHint, outputPlaying: outputPlaying, scene: scene)],
                     ["inline_data": ["mime_type": "audio/wav", "data": wav.base64EncodedString()]],
                 ],
             ]],
@@ -153,7 +154,7 @@ final class GeminiJudge {
 
     // MARK: Prompt and schema
 
-    static func prompt(localHint: String?, outputPlaying: Bool) -> String {
+    static func prompt(localHint: String?, outputPlaying: Bool, scene: String? = nil) -> String {
         var lines = [
             "You are the ears of a deaf or hard-of-hearing person who is working at a computer.",
             "Listen to this short clip from the computer's microphone and decide whether they should get a small on-screen notice.",
@@ -171,6 +172,7 @@ final class GeminiJudge {
             "reason: one short sentence on what you heard.",
         ]
         if let localHint { lines.append("The on-device detector suggested: \(localHint).") }
+        if let scene { lines.append(scene) }
         lines.append(outputPlaying
             ? "Note: the computer is playing audio right now, so media sounds are likely in the clip."
             : "The computer is not playing any audio right now.")

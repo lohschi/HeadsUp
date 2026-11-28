@@ -186,6 +186,12 @@ final class SceneReceiver: NSObject, ObservableObject {
     @Published private(set) var status: Status = .searching
     /// Arrival time of the last snapshot, on `ProcessInfo.systemUptime`.
     @Published private(set) var lastPacket: TimeInterval?
+    /// The last words the sensor's Gemini heard (direct from the sensor), for a small caption on the screen.
+    @Published private(set) var words: (text: String, language: String, time: TimeInterval)?
+    /// When a scene last came straight from a sensor (SensorListener). While that's fresh, scenes relayed by a
+    /// display are ignored: the sensor itself is the better source, and no display needs to run.
+    private var lastDirect: TimeInterval = -.infinity
+    var receivingDirect: Bool { Self.now - lastDirect < 2 }
     private(set) var latest: SceneSnapshot?
     private(set) var tracks: [Int: Track] = [:]
     private(set) var packets = 0
@@ -315,10 +321,28 @@ final class SceneReceiver: NSObject, ObservableObject {
 
     // MARK: Packets
 
+    /// A scene built straight from a sensor's data (SensorListener), on the main queue.
+    func ingestDirect(_ snapshot: SceneSnapshot, source: String) {
+        guard !isFake else { return }
+        if !receivingDirect { AppModel.log("surround: receiving straight from the sensor \(source)") }
+        lastDirect = Self.now
+        latest = snapshot
+        lastPacket = Self.now
+        let name = "\(source) (direct)"
+        if status != .connected(name) { status = .connected(name) }
+    }
+
+    /// The sensor's Gemini heard words (direct from the sensor).
+    func setWords(_ text: String, language: String) {
+        words = (text, language, Self.now)
+    }
+
     private func handle(_ data: Data, from peer: MCPeerID?) {
         guard let snapshot = try? decoder.decode(SceneSnapshot.self, from: data), snapshot.v <= SceneSnapshot.currentVersion else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            // Straight from the sensor wins over a display's relay of the same sounds.
+            if self.receivingDirect && peer != nil { return }
             if snapshot.type != "hello", let last = self.lastSeq, snapshot.seq <= last { return }
             self.lastSeq = snapshot.seq
             if self.latest == nil { AppModel.log("surround: receiving from \(snapshot.source) (\(snapshot.mode))") }

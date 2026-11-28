@@ -28,6 +28,8 @@ final class SceneDisplay: ObservableObject {
     }
 
     private(set) var receiver: SceneReceiver?
+    /// Hears the sensor box directly, so no HeadsUp display has to run (see SensorListener).
+    private var listener: SensorListener?
     private var overlay: SceneOverlayController?
     private var miniPanel: MiniSurroundController?
 
@@ -49,7 +51,13 @@ final class SceneDisplay: ObservableObject {
 
     private func apply() {
         guard let receiver else { return }
-        if edgeLights || mini { receiver.start() }
+        if edgeLights || mini {
+            receiver.start()
+            if listener == nil, !receiver.isFake { listener = SensorListener(receiver: receiver) }
+            listener?.start()
+        } else {
+            listener?.stop()
+        }
         if edgeLights {
             if overlay == nil { overlay = SceneOverlayController(receiver: receiver) }
             overlay?.show()
@@ -282,14 +290,57 @@ struct SceneEdgeRenderer {
         let tracks = receiver.tracks.values.filter { now - $0.lastSeen < Self.linger }
             .sorted { (SceneTier($0.kind), $0.loudness) < (SceneTier($1.kind), $1.loudness) }
         var aroundIndex = 0
+        var quiet: [SceneReceiver.Track] = []
         for tr in tracks {
             if let bearing = tr.bearing {
                 drawEdgeLight(&ctx, tr, bearing: bearing, area: area, border: border, now: now, isAlert: tr.id == alertID)
+            } else if SceneTier(tr.kind) == .minor {
+                quiet.append(tr)
             } else {
                 drawAround(&ctx, tr, area: area, border: border, now: now, index: aroundIndex, isAlert: tr.id == alertID)
                 aroundIndex += 1
             }
         }
+        // Unimportant sounds without a direction (Gemini's "Water running", "People talking"…) and the last words said:
+        // one faint grey row at the top middle, out of the way.
+        let rowY = area.minY + 30 + CGFloat(aroundIndex) * 48
+        let rowBottom = drawQuietRow(&ctx, quiet, area: area, y: rowY, now: now)
+        drawWords(&ctx, area: area, y: rowBottom + 8, now: now)
+    }
+
+    /// Small grey pills with icon and name, side by side, centred. Returns the row's bottom edge.
+    private func drawQuietRow(_ ctx: inout GraphicsContext, _ tracks: [SceneReceiver.Track], area: CGRect, y: CGFloat, now: Double) -> CGFloat {
+        guard !tracks.isEmpty else { return y }
+        let h: CGFloat = 24, gap: CGFloat = 8
+        let items = tracks.prefix(5).map { tr -> (GraphicsContext.ResolvedText, CGSize, Double, String) in
+            let (_, fade) = animation(tr, now: now)
+            let text = ctx.resolve(Text(tr.label).font(.system(size: 12, weight: .medium)).foregroundColor(SceneTier.grey.opacity(0.9 * fade)))
+            return (text, text.measure(in: CGSize(width: 300, height: 40)), fade, tr.kind?.symbol ?? "waveform")
+        }
+        let widths = items.map { 10 + 14 + 6 + $0.1.width + 10 }
+        var x = area.midX - (widths.reduce(0, +) + gap * CGFloat(items.count - 1)) / 2
+        for (item, w) in zip(items, widths) {
+            let (text, size, fade, symbol) = item
+            let box = CGRect(x: x, y: y, width: w, height: h)
+            ctx.fill(Path(roundedRect: box, cornerRadius: h / 2), with: .color(Color(hex: 0x14191E).opacity(0.7 * fade)))
+            ctx.stroke(Path(roundedRect: box, cornerRadius: h / 2), with: .color(SceneTier.grey.opacity(0.35 * fade)), lineWidth: 1)
+            drawSymbol(&ctx, symbol, at: CGPoint(x: box.minX + 10 + 7, y: box.midY), size: 13, color: SceneTier.grey.opacity(0.85 * fade))
+            ctx.draw(text, at: CGPoint(x: box.minX + 10 + 14 + 6 + size.width / 2, y: box.midY))
+            x += w + gap
+        }
+        return y + h
+    }
+
+    /// The last words the sensor heard (Gemini), as a grey caption for 8 s.
+    private func drawWords(_ ctx: inout GraphicsContext, area: CGRect, y: CGFloat, now: Double) {
+        guard let words = receiver.words, now - words.time < 8 else { return }
+        let fade = min(1, max(0, (8 - (now - words.time)) / 1.5))
+        let quote = "\u{201C}\(words.text)\u{201D}"
+        let text = ctx.resolve(Text(quote).font(.system(size: 14, weight: .medium)).foregroundColor(.white.opacity(0.85 * fade)))
+        let size = text.measure(in: CGSize(width: min(720, area.width - 80), height: 80))
+        let box = CGRect(x: area.midX - size.width / 2 - 14, y: y, width: size.width + 28, height: size.height + 12)
+        ctx.fill(Path(roundedRect: box, cornerRadius: 12), with: .color(Color(hex: 0x14191E).opacity(0.72 * fade)))
+        ctx.draw(text, in: box.insetBy(dx: 14, dy: 6))
     }
 
     // MARK: Pieces

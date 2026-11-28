@@ -25,7 +25,7 @@ The **sensor box** sits in the middle of the setup and listens: today it is the 
 | **iPhone 12** (real, sensor box) | **HeadsUp Sensor** (scheme `HeadsUpSensor`) | Open the app; it shows the microphone, the sensor pod, the display it sends to, what it hears and the pod's direction. (The full HeadsUp app in Ear mode does the same job.) |
 | **ESP32 pod** (sensor box) | Firmware `Hardware/sensorpod/` (flashing: [Hardware/README.md](../Hardware/README.md)) | Power on (USB power bank), next to the iPhone 12 |
 | **Mac 2** (the stronger Mac) | 3 simulators: HeadsUp iPhone (display), HeadsUp Watch, HeadsUp CarPlay (preview) | `Tools/demo/mac2.sh` |
-| **Mac 1** | HeadsUp for Mac: the iPhone's sounds as neon edge lights over the screen, small surround view bottom right | `Tools/demo/mac1.sh` |
+| **Mac 1** | HeadsUp for Mac: the sensor's sounds as neon edge lights over the screen, small surround view bottom right. It hears the sensor box directly, so it works even without Mac 2 | `Tools/demo/mac1.sh` |
 
 Both Macs need this repo on `main` and Xcode; Mac 2 also needs the iOS and watchOS simulators (Xcode › Settings › Components). The CarPlay simulator is **not** needed: the CarPlay preview runs on a plain iPhone simulator.
 
@@ -47,7 +47,7 @@ Install **HeadsUp Sensor** on the iPhone 12 from Xcode: scheme `HeadsUpSensor`, 
 2. **Mac 2:** `Tools/demo/mac2.sh --no-build`. "HeadsUp iPhone" says **Waiting for sensor box**.
 3. **Pod:** power on.
 4. **iPhone 12:** open HeadsUp Sensor. Within a few seconds: "Microphone on", "Sensor pod connected", "Sending to the display (…)". On Mac 2 the status changes to **Listening · sensor box**. Set the iPhone 12 to Do Not Disturb and Auto-Lock Never, keep it plugged in.
-5. **Mac 1:** `Tools/demo/mac1.sh`. The corner view's status line names the display it shows ("HeadsUp iPhone"). If several HeadsUp displays are on the Wi-Fi, pick Mac 2's in the menu bar (ear icon › iPhone sensor box › Display); it's remembered.
+5. **Mac 1:** `Tools/demo/mac1.sh`. The corner view's status line says "Sensor box (direct)" once the sensor sends to it (the sensor's screen lists "<Mac> (Mac 1)" among its displays). Without the sensor it shows a display's relay instead ("HeadsUp iPhone"). If several HeadsUp displays are on the Wi-Fi, pick Mac 2's in the menu bar (ear icon › iPhone sensor box › Display); it's remembered.
 6. Check: play a siren from a speaker on one side of the box. Within about 2 s "HeadsUp iPhone" shows **Siren** with the edge light on that side, the CarPlay preview and the watch follow, and Mac 1 draws it in that direction.
 
 ## When something hangs

@@ -66,10 +66,14 @@ check("calibration refuses when too quiet", Fusion.calibrationOffsets(averagePro
 
 /// Ten packets over the last second (the pod sends 10 a second), each with these dB above floor.
 func pod(_ left: Double, _ right: Double, _ rear: Double, until end: Double = 10.05, packets: Int = 10) -> [DeviceReading] {
-    (0..<packets).flatMap { i in
-        PodPacket(seq: UInt16(i), millis: UInt32(i * 100), prominence: [left, right, rear], floor: [11, 11, 11], flags: [])
-            .readings(time: end - Double(packets - 1 - i) * 0.1)
+    // Spelled out step by step: as one flatMap expression, Xcode 26's compiler gives up type-checking it.
+    var out: [DeviceReading] = []
+    for i in 0..<packets {
+        let packet = PodPacket(seq: UInt16(i), millis: UInt32(i * 100), prominence: [left, right, rear], floor: [11, 11, 11], flags: [])
+        let time: Double = end - Double(packets - 1 - i) * 0.1
+        out += packet.readings(time: time)
     }
+    return out
 }
 func phone(_ p: Double, hears: [SoundKind] = [.siren], at pos: EarPosition = .center, id: String = "this-phone") -> DeviceReading {
     DeviceReading(deviceID: id, name: "This phone", position: pos.point, time: 10,

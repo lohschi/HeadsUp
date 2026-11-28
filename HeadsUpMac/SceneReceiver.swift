@@ -69,6 +69,7 @@ struct PodLevelsWire: Codable, Equatable {
 /// Keep in sync with the iPhone: raw values, labels, symbols and colours.
 enum SceneKind: String, CaseIterable {
     case siren, train, screech, horn, reversing, bike, shout, people
+    case help
     case turnSignal, chime, engineKnock
 
     var label: String {
@@ -81,6 +82,7 @@ enum SceneKind: String, CaseIterable {
         case .bike: return "Bicycle bell"
         case .shout: return "Shout"
         case .people: return "People"
+        case .help: return "Call for help"
         case .turnSignal: return "Turn signal on"
         case .chime: return "Warning chime"
         case .engineKnock: return "Engine knocking"
@@ -97,20 +99,21 @@ enum SceneKind: String, CaseIterable {
         case .bike: return "bicycle"
         case .shout: return "megaphone.fill"
         case .people: return "person.2.fill"
+        case .help: return "sos"
         case .turnSignal: return "arrowshape.left.arrowshape.right.fill"
         case .chime: return "bell.and.waves.left.and.right.fill"
         case .engineKnock: return "engine.combustion.fill"
         }
     }
 
-    var isCritical: Bool { self == .siren || self == .train || self == .screech }
+    var isCritical: Bool { self == .siren || self == .train || self == .screech || self == .help }
     var isInCabin: Bool { self == .turnSignal || self == .chime || self == .engineKnock }
 
     /// Palette.color(for: kind), dark variants: red for the most serious, orange, yellow, violet for the car itself.
     var color: Color {
         if isInCabin { return Color(hex: 0xBF5AF2) }
         switch self {
-        case .siren, .screech, .train: return Color(hex: 0xFF3B30)
+        case .siren, .screech, .train, .help: return Color(hex: 0xFF3B30)
         case .horn, .shout: return Color(hex: 0xFF8A00)
         default: return Color(hex: 0xFFD60A)
         }

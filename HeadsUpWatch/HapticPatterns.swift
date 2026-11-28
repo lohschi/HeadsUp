@@ -21,6 +21,7 @@ struct HapticPattern {
         case "siren": return HapticPattern([(0, .directionUp), (0.5, .directionDown), (0.5, .directionUp), (0.5, .directionDown)])  // wail up and down
         case "train": return HapticPattern([(0, .notification), (1.0, .notification), (1.0, .notification)])  // three long blasts
         case "screech": return HapticPattern([(0, .failure), (0.6, .failure)])  // two harsh bursts
+        case "help": return HapticPattern([(0, .failure), (0.35, .failure), (0.35, .failure)])  // three urgent bursts
         // Warnings: one short pattern.
         case "horn": return HapticPattern([(0, .stop), (0.3, .stop)])  // honk-honk
         case "reversing": return HapticPattern([(0, .start), (0.5, .start), (0.5, .start)])  // beep, beep, beep

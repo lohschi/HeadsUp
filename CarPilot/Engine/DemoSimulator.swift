@@ -59,6 +59,8 @@ struct DemoSimulator {
             pos = [side() * rand(6, 10), rand(4, 22)]; ground = true; life = 2
         case .people:
             pos = [side() * rand(6, 9), rand(8, 30)]; ground = true; life = 3.5
+        case .help:
+            pos = [side() * rand(4, 8), rand(-6, 14)]; ground = true; life = 3
         case .turnSignal, .chime, .engineKnock:
             break  // handled by makeCabin
         }

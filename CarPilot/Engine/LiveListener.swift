@@ -34,6 +34,8 @@ final class LiveListener: NSObject {
     private var analyzer: SNAudioStreamAnalyzer?
     private var framePosition: AVAudioFramePosition = 0
     private let meter = Meter()
+    /// Spots "Help!" / "Hilfe!" in the same microphone audio (on-device speech recognition).
+    let keywords = KeywordSpotter()
     private(set) var isRunning = false
     private(set) var isStereo = false
     private var wantsStereo = true
@@ -79,6 +81,7 @@ final class LiveListener: NSObject {
         input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
             guard let self, let monoBuffer = Self.downmix(buffer, to: mono) else { return }
             let power = self.bandPower(buffer, stereo: stereoNow)
+            self.keywords.append(buffer)
             self.queue.async {
                 self.meter.add(power, frames: Int(monoBuffer.frameLength))
                 analyzer.analyze(monoBuffer, atAudioFramePosition: self.framePosition)
@@ -88,6 +91,10 @@ final class LiveListener: NSObject {
         engine.prepare()
         try engine.start()
         isRunning = true
+        KeywordSpotter.requestPermission { [weak self] granted in
+            guard granted, let self, self.isRunning else { return }
+            self.keywords.start()
+        }
         observeSession()
         return isStereo
     }
@@ -96,6 +103,7 @@ final class LiveListener: NSObject {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
         guard isRunning else { return }
+        keywords.stop()
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         let analyzer = self.analyzer
@@ -212,6 +220,8 @@ extension LiveListener: SNResultsObserving {
             guard let kind = SoundKind.byClassifierLabel[c.identifier], c.confidence >= kind.minConfidence else { continue }
             detections[kind] = max(detections[kind] ?? 0, c.confidence)
         }
+        // A call for help heard by the speech recogniser in the last 1.5 s counts like a recognised sound.
+        if keywords.heard(within: 1.5) { detections[.help] = max(detections[.help] ?? 0, 0.9) }
         let m = meter.snapshot()
         let reading = Reading(detections: detections, level: m.level, noiseFloor: m.floor, pan: m.pan)
         DispatchQueue.main.async { [weak self] in self?.onReading?(reading) }

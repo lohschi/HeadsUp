@@ -103,7 +103,7 @@ See `Hardware/README.md` and `docs/sensor-pod-ble.md`. Key facts:
   xcodebuild -project CarPilot.xcodeproj -scheme HeadsUpMac -destination "platform=macOS" build CODE_SIGNING_ALLOWED=NO -quiet
   swiftc -o /tmp/fusion-check CarPilot/Engine/Fusion.swift CarPilot/Engine/EarRole.swift CarPilot/Engine/ChimeClassifier.swift CarPilot/Engine/SensorPodLevels.swift CarPilot/Model/SoundKind.swift CarPilot/Model/SoundEvent.swift Tools/fusion-check/main.swift && /tmp/fusion-check
   ```
-  Other self-checks: `Tools/alarm-check`, `Tools/scene-check`, `Tools/accuracy` (see their headers / READMEs).
+  Other self-checks: `Tools/alarm-check`, `Tools/scene-check`, `Tools/accuracy` (see their headers / READMEs). `Tools/live-check/listen.swift` listens on the Mac's microphone like the app (classifier, 300–3000 Hz, 8 dB rule) and prints what it hears, for checking a room before a demo.
 - **New Swift files need no project edits:** the targets use file-system-synchronized groups.
 - **Don't commit Xcode's automatic `project.pbxproj` edits** (for example the one-line `CarPilot.entitlements` exception) unless a change really needs them.
 - **Real device:** remove `com.apple.developer.carplay-maps` from `CarPilot/CarPilot.entitlements` and set the signing team **locally only**; never commit either. Never type passwords for the user.
@@ -133,6 +133,7 @@ See `Hardware/README.md` and `docs/sensor-pod-ble.md`. Key facts:
 - **Direction from the real pod is not reliable.** First test (phone siren at 1–2 m): behind 100 %, left 30 %, right 0 % (a calibration bug, since fixed in firmware), ahead not run. A phone siren raised the levels only 1–3 dB over the room. Next: flash the current firmware, repeat `--gefuehrt` with a louder speaker at 0.5–1 m, and mount the sensors facing outwards on a box so it shadows the far side.
 - **The real sensor box** (iPhone 12 in Ear mode + real pod over BLE) → display simulator on another Mac, and the end-to-end demo with real hardware on two Macs: latency (sound → display) and hit rate per direction still to measure and write into `Hardware/README.md`.
 - Haptics and background delivery on a real Apple Watch; the classifier in a real car.
+- **Help words** (`Engine/KeywordSpotter.swift`, "Help!" / "Hilfe!" → red "Help" light): on-device speech recognition only, and the iOS simulator has none, so they are off there. Untested on a device: on the iPhone 12 (Ear mode or Live), allow speech recognition, shout "Help!" 1–2 m away; the display should show **Help** within ~1.5 s.
 
 **Gotchas seen**
 - A paired watch can wake the iPhone app in the background **without launch arguments**. That's why `mac2.sh` also writes the display's settings into the simulator's defaults (`ears.role`, `ears.displayOnly`, `mode`, `scene.share`, `ears.fakePod`, `ears.fakePhoneSiren`) and launches with `--terminate-running-process`. Keep both when changing the script.

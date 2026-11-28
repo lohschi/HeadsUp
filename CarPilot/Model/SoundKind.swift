@@ -28,6 +28,8 @@ enum Trend {
 /// (`isInCabin`) and only count once they keep going for a while, see `CabinSoundGate`.
 enum SoundKind: String, CaseIterable, Identifiable {
     case siren, train, screech, horn, reversing, bike, shout, people
+    /// Someone calling "Help!" / "Hilfe!": spotted by on-device speech recognition (KeywordSpotter), not the classifier.
+    case help
     case turnSignal, chime, engineKnock
 
     var id: String { rawValue }
@@ -69,6 +71,7 @@ enum SoundKind: String, CaseIterable, Identifiable {
         case .bike: return "Bicycle bell"
         case .shout: return "Shout"
         case .people: return "People"
+        case .help: return "Call for help"
         case .turnSignal: return "Turn signal on"
         case .chime: return "Warning chime"
         case .engineKnock: return "Engine knocking"
@@ -86,6 +89,7 @@ enum SoundKind: String, CaseIterable, Identifiable {
         case .bike: return "Bike"
         case .shout: return "Shout"
         case .people: return "People"
+        case .help: return "Help"
         case .turnSignal: return "Indicator"
         case .chime: return "Chime"
         case .engineKnock: return "Engine"
@@ -94,7 +98,7 @@ enum SoundKind: String, CaseIterable, Identifiable {
 
     var urgency: Urgency {
         switch self {
-        case .siren, .train, .screech: return .critical
+        case .siren, .train, .screech, .help: return .critical
         case .horn, .reversing, .bike, .shout, .people: return .high
         case .turnSignal, .chime, .engineKnock: return .high
         }
@@ -111,6 +115,7 @@ enum SoundKind: String, CaseIterable, Identifiable {
         case .bike: return "bicycle"
         case .shout: return "megaphone.fill"
         case .people: return "person.2.fill"
+        case .help: return "sos"
         case .turnSignal: return "arrowshape.left.arrowshape.right.fill"
         case .chime: return "bell.and.waves.left.and.right.fill"
         case .engineKnock: return "engine.combustion.fill"
@@ -128,6 +133,7 @@ enum SoundKind: String, CaseIterable, Identifiable {
         case .bike: return 2.0
         case .shout: return 2.2
         case .people: return 1.6
+        case .help: return 2.4
         case .turnSignal: return 1.5
         case .chime: return 1.8
         case .engineKnock: return 2.0
@@ -145,6 +151,7 @@ enum SoundKind: String, CaseIterable, Identifiable {
         case .bike: return 82
         case .shout: return 86
         case .people: return 80
+        case .help: return 88
         // Cabin sounds have no distance: this is simply how loud they are inside the car.
         case .turnSignal: return 77
         case .chime: return 81
@@ -163,6 +170,7 @@ enum SoundKind: String, CaseIterable, Identifiable {
         case .bike: return "Cyclist close by. Check your blind spot"
         case .shout: return "Someone is shouting. Slow down"
         case .people: return "People nearby. Watch for pedestrians"
+        case .help: return "Someone is calling for help. Stop safely and look"
         case .turnSignal: return "Indicator still on? Switch it off"
         case .chime: return "Check seatbelts, doors and warning lights"
         case .engineKnock: return "Ease off. Have the engine checked soon"
@@ -181,6 +189,7 @@ enum SoundKind: String, CaseIterable, Identifiable {
         case .bike: return ["bicycle_bell"]
         case .shout: return ["shout", "yell", "screaming", "children_shouting"]
         case .people: return ["crowd", "chatter", "cheering"]
+        case .help: return []  // a word, not a sound type: see KeywordSpotter
         case .turnSignal: return ["tick", "tick_tock", "click"]
         // "seatbelt_chime" comes from our own Create ML model (ChimeClassifier), not from Apple's classifier.
         case .chime: return ["beep", "chime", ChimeClassifier.chimeLabel]

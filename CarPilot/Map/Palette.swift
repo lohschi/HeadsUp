@@ -40,7 +40,7 @@ enum Palette {
     static func color(for kind: SoundKind) -> UIColor {
         if kind.isInCabin { return cabin }
         switch kind {
-        case .siren, .screech, .train: return danger
+        case .siren, .screech, .train, .help: return danger
         case .horn, .shout: return warning
         default: return notice  // reversing vehicle, bicycle bell, people
         }

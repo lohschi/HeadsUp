@@ -27,6 +27,10 @@ struct SensorBoxView: View {
                     if let status = box.captionsStatus {
                         Text(status).foregroundStyle(.orange)
                     }
+                    if !box.captionEngine.isEmpty {
+                        Text(box.captionEngine).font(.caption)
+                            .foregroundStyle(box.captionEngine.hasPrefix("Listening") ? Color.secondary : Color.orange)
+                    }
                     if box.liveCaption.isEmpty && box.captions.isEmpty && box.captionsStatus == nil {
                         Text("Waiting for speech…").font(.system(size: 22, weight: .semibold)).foregroundStyle(.secondary)
                     }
@@ -71,19 +75,6 @@ struct SensorBoxView: View {
                             }
                         } else {
                             Text(box.geminiStatus).foregroundStyle(.secondary)
-                        }
-                    }
-
-                    card("Speech (Gemini)") {
-                        if box.transcripts.isEmpty {
-                            Text("No speech yet").foregroundStyle(.secondary)
-                        }
-                        ForEach(box.transcripts.prefix(8)) { t in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(t.text).font(.system(size: 19, weight: .medium))
-                                Text("\(t.time.formatted(date: .omitted, time: .standard)) · \(t.language)")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
                         }
                     }
                 }

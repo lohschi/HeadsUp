@@ -1,7 +1,8 @@
 import AVFoundation
 import Foundation
 
-/// What Gemini heard in one clip: every sound, what was said, and whether a vehicle is running.
+/// What Gemini heard in one clip: every sound and what it is, and whether a vehicle is running. No transcription:
+/// words come from the live captions (Apple's speech recognition on the iPhone), which cost no tokens.
 struct SceneReport: Codable, Equatable {
     struct Sound: Codable, Equatable, Hashable {
         /// Two to four words, for example "Water running" or "People talking".
@@ -16,29 +17,20 @@ struct SceneReport: Codable, Equatable {
         var kind: String
     }
 
-    struct Speech: Codable, Equatable {
-        var present: Bool
-        /// Language of the words, for example "German" or "English".
-        var language: String
-        /// The words as spoken, not translated. Empty without speech.
-        var transcript: String
-    }
-
     var sounds: [Sound]
-    var speech: Speech
     /// A running engine, or the road noise of a moving vehicle.
     var engineOrRoadNoise: Bool
     /// One short sentence about the scene.
     var summary: String
 
     enum CodingKeys: String, CodingKey {
-        case sounds, speech, summary
+        case sounds, summary
         case engineOrRoadNoise = "engine_or_road_noise"
     }
 }
 
-/// Asks Gemini to describe everything audible in a short clip from the sensor box: all sounds (background too),
-/// a transcript of any speech, and whether an engine or road noise is there (for "Driving").
+/// Asks Gemini to describe everything audible in a short clip from the sensor box: all sounds (background too) and what
+/// they are, and whether an engine or road noise is there (for "Driving"). Gemini doesn't transcribe speech.
 ///
 /// Same request style as HeadsUpMac/GeminiJudge.swift: the stable `generateContent` REST endpoint, the clip as inline
 /// 16 kHz mono WAV, a JSON schema for the answer, and the key only in the `x-goog-api-key` header, never in the URL.
@@ -152,8 +144,8 @@ final class GeminiScene {
         tyres = screech, car horn = horn, reversing beeps = reversing, bicycle bell = bike, shout, people = a group of \
         people talking, turn signal = turnSignal, warning chime = chime, engine knocking = engineKnock, someone calling \
         for help = help), otherwise none.
-        2. If anyone speaks, transcribe the words exactly as spoken, in the original language (do not translate), \
-        and name the language in English (for example "German"). If speech is audible but the words can't be understood, write "(unclear)".
+        2. Speech: list people speaking as a sound entry (for example "Two people talking"). Do not transcribe the \
+        words.
         3. engine_or_road_noise: true if a running engine or the road noise of a moving vehicle is audible.
         4. summary: one short sentence describing the scene.
         """
@@ -181,21 +173,11 @@ final class GeminiScene {
                     "propertyOrdering": ["label", "category", "loudness", "distance", "kind"],
                 ],
             ],
-            "speech": [
-                "type": "OBJECT",
-                "properties": [
-                    "present": ["type": "BOOLEAN"],
-                    "language": ["type": "STRING"],
-                    "transcript": ["type": "STRING"],
-                ],
-                "required": ["present", "language", "transcript"],
-                "propertyOrdering": ["present", "language", "transcript"],
-            ],
             "engine_or_road_noise": ["type": "BOOLEAN"],
             "summary": ["type": "STRING"],
         ],
-        "required": ["sounds", "speech", "engine_or_road_noise", "summary"],
-        "propertyOrdering": ["sounds", "speech", "engine_or_road_noise", "summary"],
+        "required": ["sounds", "engine_or_road_noise", "summary"],
+        "propertyOrdering": ["sounds", "engine_or_road_noise", "summary"],
     ]
 
     // MARK: Request

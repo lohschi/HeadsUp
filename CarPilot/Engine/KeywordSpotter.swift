@@ -28,6 +28,17 @@ final class KeywordSpotter {
     /// every 45 s, and after a pause). Set it before the microphone starts.
     var onTranscription: ((_ locale: String, _ words: [Word], _ request: Int) -> Void)?
 
+    /// Languages to listen in; nil = `KeywordSpotter.locales` (English and German side by side). The HeadsUp Sensor
+    /// sets one language (its caption language): two on-device recognizers at once don't run reliably on an iPhone.
+    /// Set before `start()`, or call `start()` again.
+    var languages: [String]?
+    /// Allow Apple's speech service when the iPhone has no on-device model for a language (captions only; the
+    /// HeadsUp app's own help spotting stays on-device). Set before `start()`.
+    var allowServer = false
+    /// What recognition is doing, in a few words, for the sensor's screen and console.
+    var status: String { lock.withLock { statusText } }
+    private var statusText = "Not started"
+
     /// Words that count as a call for help, matched as whole words in the running transcription.
     static let pattern = try! NSRegularExpression(pattern: "\\b(help|hilfe)\\b", options: [.caseInsensitive])
     static let locales = ["en-US", "de-DE"]
@@ -38,6 +49,8 @@ final class KeywordSpotter {
         var task: SFSpeechRecognitionTask?
         var count = 0
         var serial = 0
+        var onDevice = true
+        var errors = 0
     }
 
     private var channels: [Channel] = []
@@ -62,15 +75,25 @@ final class KeywordSpotter {
     /// Starts listening. Call on the main queue, after the microphone is running.
     func start() {
         stop()
-        guard SFSpeechRecognizer.authorizationStatus() == .authorized else { return }
-        var made: [Channel] = []
-        for id in Self.locales {
-            guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: id)), recognizer.isAvailable,
-                  recognizer.supportsOnDeviceRecognition else { continue }
-            nextSerial += 1
-            made.append(Channel(recognizer: recognizer, request: Self.makeRequest(), serial: nextSerial))
+        guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
+            lock.withLock { statusText = "Speech recognition not allowed" }
+            return
         }
-        lock.withLock { channels = made }
+        var made: [Channel] = []
+        var notes: [String] = []
+        for id in languages ?? Self.locales {
+            guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: id)) else { notes.append("\(id): not supported"); continue }
+            guard recognizer.isAvailable else { notes.append("\(id): not available right now"); continue }
+            let onDevice = recognizer.supportsOnDeviceRecognition
+            guard onDevice || allowServer else { notes.append("\(id): no on-device model"); continue }
+            nextSerial += 1
+            made.append(Channel(recognizer: recognizer, request: Self.makeRequest(onDevice: onDevice), serial: nextSerial, onDevice: onDevice))
+        }
+        let listening = made.map { "\($0.recognizer.locale.identifier) (\($0.onDevice ? "on this iPhone" : "Apple's speech service"))" }
+        lock.withLock {
+            channels = made
+            statusText = listening.isEmpty ? "Not listening: \(notes.joined(separator: ", "))" : "Listening in \(listening.joined(separator: ", "))"
+        }
         log.info("listening for help in: \(made.map(\.recognizer.locale.identifier).joined(separator: ", "), privacy: .public) (on-device only)")
         if made.isEmpty { log.info("no on-device speech recognition available here; help words are off") }
         for i in made.indices { begin(i) }
@@ -102,10 +125,10 @@ final class KeywordSpotter {
 
     // MARK: Private
 
-    private static func makeRequest() -> SFSpeechAudioBufferRecognitionRequest {
+    private static func makeRequest(onDevice: Bool = true) -> SFSpeechAudioBufferRecognitionRequest {
         let r = SFSpeechAudioBufferRecognitionRequest()
         r.shouldReportPartialResults = true
-        r.requiresOnDeviceRecognition = true
+        r.requiresOnDeviceRecognition = onDevice
         // Dictation rather than search: the same words are also shown as captions, with punctuation.
         r.taskHint = .dictation
         r.addsPunctuation = true
@@ -140,6 +163,19 @@ final class KeywordSpotter {
             }
             // Only renew if this is still the live request: cancelling an old one also lands here with an error.
             let current = self.lock.withLock { index < self.channels.count && self.channels[index].request === request }
+            if current, let error {
+                self.lock.withLock {
+                    self.channels[index].errors += 1
+                    let e = error as NSError
+                    self.statusText = "Error in \(locale) (\(self.channels[index].errors)×): \(e.localizedDescription) [\(e.domain) \(e.code)]"
+                }
+            } else if current, result != nil {
+                self.lock.withLock {
+                    if self.statusText.hasPrefix("Error") {
+                        self.statusText = "Listening in \(locale) (\(self.channels[index].onDevice ? "on this iPhone" : "Apple's speech service"))"
+                    }
+                }
+            }
             if current && (error != nil || result?.isFinal == true) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.renew(index) }
             }
@@ -154,7 +190,7 @@ final class KeywordSpotter {
             let old = lock.withLock { () -> Channel? in
                 guard i < channels.count else { return nil }
                 let c = channels[i]
-                channels[i].request = Self.makeRequest()
+                channels[i].request = Self.makeRequest(onDevice: channels[i].onDevice)
                 channels[i].task = nil
                 channels[i].count = 0
                 nextSerial += 1

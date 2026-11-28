@@ -11,7 +11,7 @@ import UIKit
 /// names and numbers go to the display, never audio. Everything here runs on the main queue.
 ///
 /// With a Gemini API key set, the last few seconds of audio also go to Google Gemini every few seconds, which describes
-/// every sound around (water running, people talking, music…), transcribes speech and says whether an engine or road
+/// every sound around (water running, people talking, music…) and what it is, and says whether an engine or road
 /// noise is audible; an engine for most of two minutes means "Driving". Apple's classifier keeps running alongside.
 ///
 /// Shared code from the HeadsUp app (CarPilot/): LiveListener (microphone + classifier), SensorPodLink (BLE),
@@ -45,13 +45,6 @@ final class SensorBox: ObservableObject {
 
     // MARK: Gemini state
 
-    struct Transcript: Identifiable, Equatable {
-        let id = UUID()
-        let time: Date
-        let language: String
-        let text: String
-    }
-
     /// A Gemini key is stored in the Keychain.
     @Published private(set) var geminiKeySet = SensorKeychain.load() != nil
     /// What the Gemini part is doing, in a few words.
@@ -59,8 +52,6 @@ final class SensorBox: ObservableObject {
     /// The last answer, and when it came.
     @Published private(set) var scene: SceneReport?
     @Published private(set) var sceneTime: Date?
-    /// Speech heard, newest first (at most 30).
-    @Published private(set) var transcripts: [Transcript] = []
     @Published private(set) var driving = DrivingDetector()
     @Published private(set) var geminiRequests = 0
     @Published private(set) var geminiLatency: TimeInterval?
@@ -93,6 +84,9 @@ final class SensorBox: ObservableObject {
             UserDefaults.standard.set(captionLocale, forKey: "captions.locale")
             if liveCaption.isEmpty == false { commitCaption() }
             captionRequest = -1
+            // Recognition runs in one language at a time: restart it in the new one.
+            listener.keywords.languages = [captionLocale]
+            if microphone == .on { listener.keywords.start() }
         }
     }
     static let captionLocales = [("de-DE", "Deutsch"), ("en-US", "English")]
@@ -117,6 +111,10 @@ final class SensorBox: ObservableObject {
     private var captionCommitted = 0
     private var captionWordCount = 0
     private var captionUpdated: TimeInterval = 0
+    /// Caption lines since the last Gemini answer; sent with it to the displays (words without Gemini tokens).
+    private var captionsForDisplays: [String] = []
+    /// What the speech recognition reports (language, on-device or not, last error).
+    @Published private(set) var captionEngine = ""
     /// A pause this long between words ends a caption line.
     private static let captionGap: TimeInterval = 1.2
 
@@ -198,7 +196,10 @@ final class SensorBox: ObservableObject {
         listener.onReading = { [weak self] in self?.handle($0) }
         // Called on the listener's analysis queue; the clip buffer has its own lock.
         listener.onAudio = { [clips] in clips.append($0) }
-        // Live captions from the on-device speech recognition that also spots "Help!" (called on its own queue).
+        // Live captions from the speech recognition that also spots "Help!" (called on its own queue). One language
+        // at a time (two recognizers at once don't run reliably), on the iPhone if it has the model, else Apple's service.
+        listener.keywords.languages = [captionLocale]
+        listener.keywords.allowServer = true
         listener.keywords.onTranscription = { [weak self] locale, words, request in
             DispatchQueue.main.async { self?.handleTranscription(locale: locale, words: words, request: request) }
         }
@@ -260,17 +261,13 @@ final class SensorBox: ObservableObject {
 
     // MARK: Live captions
 
-    /// Whether on-device speech recognition can run for the caption language.
+    /// Permission problems for the captions (the recognition's own state is in `captionEngine`).
     var captionsStatus: String? {
         switch SFSpeechRecognizer.authorizationStatus() {
         case .denied, .restricted: return "Speech recognition is off: allow it in Settings › HeadsUp Sensor"
         case .notDetermined: return "Waiting for speech recognition permission"
-        default: break
+        default: return nil
         }
-        guard let r = SFSpeechRecognizer(locale: Locale(identifier: captionLocale)), r.supportsOnDeviceRecognition else {
-            return "On-device recognition isn't available for this language on this iPhone"
-        }
-        return nil
     }
 
     private func handleTranscription(locale: String, words: [KeywordSpotter.Word], request: Int) {
@@ -297,8 +294,13 @@ final class SensorBox: ObservableObject {
         liveCaption = groups.last?.map(\.text).joined(separator: " ") ?? ""
     }
 
-    /// A line also ends after 2.5 s without new words.
+    /// A line also ends after 2.5 s without new words. Also keeps the recognition status on screen and in the console.
     private func captionTick() {
+        let engine = listener.keywords.status
+        if engine != captionEngine {
+            captionEngine = engine
+            Self.log(engine, tag: "Caption")
+        }
         guard !liveCaption.isEmpty, PeerLink.now - captionUpdated > 2.5 else { return }
         commitCaption()
     }
@@ -314,6 +316,8 @@ final class SensorBox: ObservableObject {
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty else { return }
         captions.insert(CaptionLine(time: Date(), text: line), at: 0)
+        captionsForDisplays.append(line)
+        if captionsForDisplays.count > 6 { captionsForDisplays.removeFirst(captionsForDisplays.count - 6) }
         if captions.count > 40 { captions.removeLast(captions.count - 40) }
         Self.log("(\(captionLocale)) \(line)", tag: "Caption")
     }
@@ -402,11 +406,6 @@ final class SensorBox: ObservableObject {
         scene = report
         sceneTime = Date()
         geminiStatus = "Listening: a \(Int(geminiInterval)) s clip every \(Int(geminiInterval)) s"
-        let speech = report.speech.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        if report.speech.present, !speech.isEmpty {
-            transcripts.insert(Transcript(time: Date(), language: report.speech.language, text: speech), at: 0)
-            if transcripts.count > 30 { transcripts.removeLast(transcripts.count - 30) }
-        }
         let wasDriving = driving.isDriving
         driving.add(engine: report.engineOrRoadNoise, at: PeerLink.now)
         if driving.isDriving != wasDriving { Self.log(driving.isDriving ? "Driving: started" : "Driving: stopped") }
@@ -417,9 +416,13 @@ final class SensorBox: ObservableObject {
                 EarScene.Sound(label: $0.label, category: $0.category, loudness: $0.loudness,
                                kind: SoundKind(rawValue: $0.kind)?.rawValue)
             }
+            // Words come from the live captions since the last answer (Gemini doesn't transcribe).
+            let words = captionsForDisplays.joined(separator: " ")
+            captionsForDisplays = []
+            let language = Self.captionLocales.first { $0.0 == captionLocale }.map { $0.0.hasPrefix("de") ? "German" : "English" } ?? ""
             peers.send(scene: EarScene(deviceID: DeviceIdentity.id, name: Self.name, hubTime: peers.hubTime, clip: geminiInterval,
-                                       sounds: sounds, transcript: report.speech.present ? speech : "",
-                                       language: report.speech.language, driving: driving.isDriving, summary: report.summary))
+                                       sounds: sounds, transcript: words, language: words.isEmpty ? "" : language,
+                                       driving: driving.isDriving, summary: report.summary))
         }
     }
 
@@ -453,7 +456,6 @@ final class SensorBox: ObservableObject {
     private func describe(_ r: SceneReport, latency: TimeInterval) -> String {
         let sounds = r.sounds.map { "\($0.label) (\($0.loudness), \($0.distance))" }.joined(separator: ", ")
         var line = sounds.isEmpty ? "Quiet" : sounds
-        if r.speech.present, !r.speech.transcript.isEmpty { line += " · speech (\(r.speech.language)): \"\(r.speech.transcript)\"" }
         line += " · engine \(r.engineOrRoadNoise ? "yes" : "no") · \(drivingText)"
         if let b = pod?.bearing { line += " · pod \(Int(b.rounded()))° \(Direction.sector(b))" }
         line += " · \(String(format: "%.1f", latency)) s"

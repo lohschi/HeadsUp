@@ -41,7 +41,8 @@ microphone (built-in, USB array, or file)
 
 1. Build and run the **HeadsUpMac** scheme (My Mac). It is signed to run locally, so no team is needed.
 2. Allow the microphone when macOS asks. If you rebuild, macOS may ask again.
-3. Click the ear in the menu bar, then **Settings… › Gemini**. Paste the API key and choose **Save in Keychain**. The status line should say "Key works".
+3. Copy your Gemini API key, click the ear in the menu bar and press **Paste key from clipboard and save**. The line below should say "Key works". (The field below the button also accepts ⌘V.)
+   - With "Sign to Run Locally", every rebuild changes the app's signature. macOS may then ask once whether HeadsUp may read its Keychain item: choose **Always Allow**.
 4. Use **Test alert** in the menu to see the pop-ups. Each press shows another sample: doorbell on the left, smoke alarm behind, someone calling ahead right, dog behind right, phone without a direction.
 
 The pop-ups can't be clicked; clicks go through to the app below. A circle stays 5 s for minor sounds, 8 s for important ones and 15 s for urgent ones, counted from the last time the sound was heard. If the sound moves, the circle glides along the edge with it. At most four show at once; a circle that would cover another one moves a little towards the middle. Nothing blinks. Circles fade in and out, and with Reduce Motion they only fade and jump instead of gliding. The colour is red for urgent and amber for important. A tiny green dot in the top-right corner shows that HeadsUp is listening (it can be turned off).
@@ -116,8 +117,17 @@ Launch options, for example in the scheme's Arguments or from Terminal:
 - **Overlay:** rendered with `--snapshot`. Each pop-up sat at the right edge spot: behind right (135°) in the bottom-right corner, 250° on the left just below the middle, behind (180°) at the bottom middle, ahead right (40°) near the top right, no direction at the top middle.
 - **iPhones as ears:** the real iOS app on the iPhone simulator, set to Ear at "Front left", found the Mac hub, connected, and sent readings, which arrived as "Left of you".
 
+- **Gemini** (`gemini-3.5-flash-lite`, real key, 28 Nov 2026). Answers came back in about 2 s:
+  - The key check passed.
+  - Dog: relevant, "Dog barking", outside.
+  - Siren: relevant, "Civil defense siren", urgent. It was shown immediately on-device on the left, then confirmed by Gemini.
+  - Knocking: "Someone knocking". The "door" label from the same moment was rejected.
+  - Baby: "Baby crying".
+  - Alarm clock: "Smoke alarm" and "Phone ringing".
+  - Typing: never sent.
+  - Live in the room: speech from the Mac's speakers was rejected as "Computer audio".
+
 **Not verified yet:**
-- Gemini calls with a real key (no key was used in testing).
 - A real microphone array.
 - Direction from real iPhones in a room.
 - The live microphone path, which needs the microphone permission.
@@ -131,4 +141,5 @@ Launch options, for example in the scheme's Arguments or from Terminal:
 - Gemini adds about 1–2 s for non-urgent sounds and needs internet. Every request costs a little and counts against your quota.
 - Sounds from the Mac's speakers can still slip through when HeadsUp can't tell they are media.
 - The overlay shows on the screen with the menu bar only.
+- When one sound matches two labels at once (knock and door, for example), Gemini is asked twice. The answers agree, but it costs an extra request.
 - Any iPhone in range that is set to Ear can join; there is no pairing code yet.

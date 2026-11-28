@@ -26,6 +26,9 @@ struct MenuContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            if needsKey {
+                KeyEntry()
+            }
             Divider()
             recent
             if !model.ignored.isEmpty {
@@ -56,6 +59,15 @@ struct MenuContent: View {
         }
         .padding(14)
         .frame(width: 360)
+    }
+
+    /// Show the key field right in the menu until a key works, so nobody has to find the Settings window.
+    private var needsKey: Bool {
+        guard model.useGemini else { return false }
+        switch model.keyStatus {
+        case .missing, .rejected, .failed: return true
+        default: return false
+        }
     }
 
     private var header: some View {
@@ -134,6 +146,39 @@ struct MenuContent: View {
             if model.directionMode != .array { parts.append("\(phones) iPhone ear\(phones == 1 ? "" : "s")") }
             return "Direction from " + parts.joined(separator: " + ")
         }
+    }
+}
+
+/// Paste field for the Gemini key, used in the menu and in Settings.
+struct KeyEntry: View {
+    @EnvironmentObject var model: AppModel
+    @State private var keyField = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Gemini API key").font(.callout.weight(.semibold))
+            Button {
+                // Reads the clipboard only when pressed. Works even where ⌘V doesn't reach the field.
+                let clip = NSPasteboard.general.string(forType: .string) ?? ""
+                AppModel.log("key: paste button pressed, clipboard has \(clip.trimmingCharacters(in: .whitespacesAndNewlines).count) characters")
+                if !clip.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { model.saveKey(clip) }
+            } label: {
+                Label("Paste key from clipboard and save", systemImage: "doc.on.clipboard")
+            }
+            .buttonStyle(.borderedProminent)
+            HStack {
+                SecureField("or type / paste it here", text: $keyField)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(save)
+                Button("Save", action: save).disabled(keyField.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            Text(model.keyStatus.text).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+        }
+    }
+
+    private func save() {
+        model.saveKey(keyField)
+        keyField = ""
     }
 }
 
@@ -243,19 +288,16 @@ private struct DirectionSettings: View {
 
 private struct GeminiSettings: View {
     @EnvironmentObject var model: AppModel
-    @State private var keyField = ""
 
     var body: some View {
         Form {
             Toggle("Ask Gemini before showing a sound", isOn: $model.useGemini)
             Section("API key") {
-                SecureField("Paste your Gemini API key", text: $keyField)
+                KeyEntry()
                 HStack {
-                    Button("Save in Keychain") { model.saveKey(keyField); keyField = "" }.disabled(keyField.isEmpty)
                     Button("Check") { model.checkKey() }.disabled(!model.hasKey)
                     Button("Remove", role: .destructive) { model.saveKey("") }.disabled(!model.hasKey)
                 }
-                Text(model.keyStatus.text).font(.caption).foregroundStyle(.secondary)
             }
             Section("Model and limits") {
                 TextField("Model", text: $model.model)

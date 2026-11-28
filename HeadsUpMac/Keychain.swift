@@ -20,11 +20,12 @@ enum Keychain {
         return key?.isEmpty == false ? key : nil
     }
 
+    /// Returns errSecSuccess or the Keychain error.
     @discardableResult
-    static func save(_ key: String) -> Bool {
+    static func save(_ key: String) -> OSStatus {
         delete()
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return true }
+        guard !trimmed.isEmpty else { return errSecSuccess }
         let item: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -32,7 +33,7 @@ enum Keychain {
             kSecAttrLabel as String: "HeadsUp Gemini API key",
             kSecValueData as String: Data(trimmed.utf8),
         ]
-        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+        return SecItemAdd(item as CFDictionary, nil)
     }
 
     static func delete() {

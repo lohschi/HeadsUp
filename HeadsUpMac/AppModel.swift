@@ -1,5 +1,6 @@
 import AVFoundation
 import Combine
+import Security
 import SwiftUI
 
 enum DirectionMode: String, CaseIterable, Identifiable {
@@ -112,6 +113,7 @@ final class AppModel: ObservableObject {
     init() {
         apiKey = Keychain.load()
         hasKey = apiKey != nil
+        Self.log("Gemini key in Keychain: \(hasKey ? "yes" : "no")")
         keyStatus = hasKey ? .unchecked : .missing
 
         listener.onStatus = { [weak self] status in
@@ -335,6 +337,7 @@ final class AppModel: ObservableObject {
 
     private func askGemini(about category: SoundCategory, hint: String, localConfidence: Double) {
         guard let key = apiKey else { return }
+        Self.log("asking Gemini (\(model)) about \(hint)")
         pending.insert(category)
         // Wait a moment so the clip contains the sound, not just its start; and space requests out.
         let wait = max(1.0, 2.5 - Date().timeIntervalSince(lastRequest))
@@ -363,6 +366,7 @@ final class AppModel: ObservableObject {
         pending.remove(category)
         switch result {
         case .success(let verdict):
+            Self.log("Gemini: relevant \(verdict.relevant), \(verdict.category), \"\(verdict.label)\", \(verdict.urgency), \(verdict.distance), \(String(format: "%.2f", verdict.confidence)): \(verdict.reason)")
             keyStatus = .ok
             let shown = SoundCategory(rawValue: verdict.category) ?? category
             if verdict.relevant {
@@ -378,6 +382,7 @@ final class AppModel: ObservableObject {
                 lastGeminiNote = "Ignored \(verdict.label): \(verdict.reason)"
             }
         case .failure(let error):
+            Self.log("Gemini failed: \(error.localizedDescription)")
             let g = error as? GeminiError
             if g?.isKeyProblem == true {
                 keyStatus = .rejected(error.localizedDescription)
@@ -493,11 +498,19 @@ final class AppModel: ObservableObject {
             keyStatus = .missing
             return
         }
-        Keychain.save(trimmed)
+        let status = Keychain.save(trimmed)
         apiKey = trimmed
         hasKey = true
         verdictCache.removeAll()
-        checkKey()
+        if status == errSecSuccess {
+            Self.log("Gemini key saved in the Keychain (\(trimmed.count) characters)")
+            checkKey()
+        } else {
+            // Still use it for this session, but say it won't survive a restart.
+            let message = SecCopyErrorMessageString(status, nil) as String? ?? "error \(status)"
+            Self.log("Gemini key could not be saved in the Keychain: \(message)")
+            keyStatus = .failed("Keychain: \(message). Using the key until HeadsUp quits.")
+        }
     }
 
     func checkKey() {
@@ -508,8 +521,12 @@ final class AppModel: ObservableObject {
             let result = await judge.check(key: key, model: model)
             await MainActor.run {
                 switch result {
-                case .success: self.keyStatus = .ok
-                case .failure(let e): self.keyStatus = e.isKeyProblem ? .rejected(e.localizedDescription) : .failed(e.localizedDescription)
+                case .success:
+                    self.keyStatus = .ok
+                    Self.log("Gemini key check (\(model)): works")
+                case .failure(let e):
+                    self.keyStatus = e.isKeyProblem ? .rejected(e.localizedDescription) : .failed(e.localizedDescription)
+                    Self.log("Gemini key check (\(model)): \(e.localizedDescription)")
                 }
             }
         }

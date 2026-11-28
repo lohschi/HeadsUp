@@ -21,7 +21,7 @@ The iPhone at the setup sends what it shows (its *scene*) to every screen nearby
 
   Each side ignores peers with the other role, so ears never join a scene source and mirrors never join a hub. The relay has its own `MCPeerID` and sessions, separate from `PeerLink`.
 - **One session per receiver.** The source accepts up to 7 receivers and gives each one its own `MCSession`. A single shared session would be a mesh: Multipeer then also links the receivers with each other, and drops them when that fails. We saw that as connections flapping every ~2 s with three receivers.
-- **Which source a receiver joins:** a real iPhone before a simulator (`sim: 0` first), then by name. A receiver retries every 3 s while it is not connected.
+- **Which source a receiver joins:** a real iPhone before a simulator (`sim: 0` first), then by name. A receiver sends one invitation at a time, waits half a second after a discovery so a real iPhone found right after a simulator still wins, and retries every 3 s while it is not connected. If it is showing a simulator and a real iPhone appears (for example a teammate's simulator on the same Wi-Fi), it switches to the iPhone.
 
 ## Messages
 
@@ -103,4 +103,5 @@ The source fills it from `ears.podLevels` in `SoundEngine.sceneSnapshot` (`Scene
 ## Measured
 
 - Between simulators and HeadsUpMac on the same Mac (same clock, so `now − t` is the real delay): median 2–3 ms, max 12 ms over 200 packets. The 10 Hz send rate adds up to 100 ms. Source, mirror iPhone, CarPlay preview and the Mac showed the same sound in the same place.
-- Not measured yet: a real iPhone over Wi-Fi/Bluetooth to two Macs.
+- Real iPhone 12 (Live) → HeadsUpMac over Wi-Fi: connected within a second, median 70–80 ms between the iPhone's and the Mac's clocks (this includes the difference between the two clocks), max about 0.4 s. A teammate's simulator in Live mode on the same network was ignored in favour of the iPhone.
+- Not measured yet: two separate Macs at once.

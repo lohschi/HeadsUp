@@ -174,6 +174,8 @@ final class SceneRelay: NSObject, ObservableObject {
     /// Mirror: sources seen, and whether each is a simulator (a real iPhone is preferred).
     private var sources: [MCPeerID: Bool] = [:]
     private var invitedAt: [MCPeerID: Date] = [:]
+    /// When the last invitation went out; cleared when it connects or fails.
+    private var pendingInvite: Date?
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
@@ -265,12 +267,27 @@ final class SceneRelay: NSObject, ObservableObject {
 
     /// Joins the best source in sight unless already connected: a real iPhone before a simulator.
     private func inviteBestSource() {
-        guard role == .mirror, let session, let browser, session.connectedPeers.isEmpty else { return }
+        guard role == .mirror, var session, let browser else { return }
+        // Showing a simulator while a real iPhone is in sight (someone else's simulator on the same Wi-Fi): switch.
+        let connected = session.connectedPeers
+        if !connected.isEmpty, connected.allSatisfy({ sources[$0] == true }), let device = sources.first(where: { !$0.value })?.key {
+            session.disconnect()
+            session = MCSession(peer: peerID, securityIdentity: nil, encryptionPreference: .required)
+            session.delegate = self
+            self.session = session
+            invitedAt[device] = nil
+            pendingInvite = nil
+            lastSeq = [:]
+            updateConnections()
+        }
         let now = Date()
+        // One invitation at a time: two at once can both connect, and then the wrong one may win.
+        guard session.connectedPeers.isEmpty, now.timeIntervalSince(pendingInvite ?? .distantPast) > 8 else { return }
         let candidates = sources.filter { now.timeIntervalSince(invitedAt[$0.key] ?? .distantPast) > 8 }
         guard let best = candidates.min(by: { ($0.value ? 1 : 0, $0.key.displayName) < ($1.value ? 1 : 0, $1.key.displayName) })?.key
         else { return }
         invitedAt[best] = now
+        pendingInvite = now
         browser.invitePeer(best, to: session, withContext: nil, timeout: 8)
     }
 
@@ -301,6 +318,7 @@ extension SceneRelay: MCSessionDelegate {
     func session(_ session: MCSession, peer peerID: MCPeerID, didChange state: MCSessionState) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.owns(session) else { return }
+            if state != .connecting && session === self.session { self.pendingInvite = nil }
             switch state {
             case .connected:
                 // The full state at once, reliably, so a new receiver doesn't start empty.
@@ -353,7 +371,8 @@ extension SceneRelay: MCNearbyServiceBrowserDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self, browser === self.browser, info?["role"] == Self.sourceRole else { return }
             self.sources[peerID] = info?["sim"] == "1"
-            self.inviteBestSource()
+            // Peers are reported one by one: wait a moment so a real iPhone found right after a simulator still wins.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.inviteBestSource() }
         }
     }
 

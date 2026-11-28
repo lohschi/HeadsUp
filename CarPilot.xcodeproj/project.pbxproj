@@ -38,6 +38,7 @@
 		C0A000000000000000000001 /* CarPilot.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CarPilot.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C0A000000000000000000101 /* HeadsUpWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HeadsUpWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C0A000000000000000000201 /* HeadsUpMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HeadsUpMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C0A000000000000000000301 /* HeadsUpSensor.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HeadsUpSensor.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -62,6 +63,29 @@
 			);
 			target = C0A000000000000000000220 /* HeadsUpMac */;
 		};
+		C0A000000000000000000310 /* Exceptions for "HeadsUpSensor" folder in "HeadsUpSensor" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = C0A000000000000000000320 /* HeadsUpSensor */;
+		};
+		C0A000000000000000000311 /* Exceptions for "CarPilot" folder in "HeadsUpSensor" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Engine/ChimeClassifier.swift,
+				Engine/EarRole.swift,
+				Engine/Fusion.swift,
+				Engine/KeywordSpotter.swift,
+				Engine/LiveListener.swift,
+				Engine/PeerLink.swift,
+				Engine/SensorPodLevels.swift,
+				Engine/SensorPodLink.swift,
+				Model/SoundEvent.swift,
+				Model/SoundKind.swift,
+			);
+			target = C0A000000000000000000320 /* HeadsUpSensor */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -69,6 +93,7 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				C0A000000000000000000010 /* Exceptions for "CarPilot" folder in "CarPilot" target */,
+				C0A000000000000000000311 /* Exceptions for "CarPilot" folder in "HeadsUpSensor" target */,
 			);
 			path = CarPilot;
 			sourceTree = "<group>";
@@ -87,6 +112,14 @@
 				C0A000000000000000000210 /* Exceptions for "HeadsUpMac" folder in "HeadsUpMac" target */,
 			);
 			path = HeadsUpMac;
+			sourceTree = "<group>";
+		};
+		C0A000000000000000000302 /* HeadsUpSensor */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				C0A000000000000000000310 /* Exceptions for "HeadsUpSensor" folder in "HeadsUpSensor" target */,
+			);
+			path = HeadsUpSensor;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -113,6 +146,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C0A000000000000000000330 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -122,6 +162,7 @@
 				C0A000000000000000000002 /* CarPilot */,
 				C0A000000000000000000102 /* HeadsUpWatch */,
 				C0A000000000000000000202 /* HeadsUpMac */,
+				C0A000000000000000000302 /* HeadsUpSensor */,
 				C0A000000000000000000004 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -132,6 +173,7 @@
 				C0A000000000000000000001 /* CarPilot.app */,
 				C0A000000000000000000101 /* HeadsUpWatch.app */,
 				C0A000000000000000000201 /* HeadsUpMac.app */,
+				C0A000000000000000000301 /* HeadsUpSensor.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -207,6 +249,28 @@
 			productReference = C0A000000000000000000101 /* HeadsUpWatch.app */;
 			productType = "com.apple.product-type.application";
 		};
+		C0A000000000000000000320 /* HeadsUpSensor */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C0A000000000000000000340 /* Build configuration list for PBXNativeTarget "HeadsUpSensor" */;
+			buildPhases = (
+				C0A000000000000000000331 /* Sources */,
+				C0A000000000000000000330 /* Frameworks */,
+				C0A000000000000000000332 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				C0A000000000000000000302 /* HeadsUpSensor */,
+			);
+			name = HeadsUpSensor;
+			packageProductDependencies = (
+			);
+			productName = HeadsUpSensor;
+			productReference = C0A000000000000000000301 /* HeadsUpSensor.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -224,6 +288,9 @@
 						CreatedOnToolsVersion = 26.0;
 					};
 					C0A000000000000000000220 = {
+						CreatedOnToolsVersion = 26.0;
+					};
+					C0A000000000000000000320 = {
 						CreatedOnToolsVersion = 26.0;
 					};
 				};
@@ -245,6 +312,7 @@
 				C0A000000000000000000020 /* CarPilot */,
 				C0A000000000000000000120 /* HeadsUpWatch */,
 				C0A000000000000000000220 /* HeadsUpMac */,
+				C0A000000000000000000320 /* HeadsUpSensor */,
 			);
 		};
 /* End PBXProject section */
@@ -271,6 +339,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C0A000000000000000000332 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -289,6 +364,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		C0A000000000000000000131 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C0A000000000000000000331 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -533,6 +615,64 @@
 			};
 			name = Release;
 		};
+		C0A000000000000000000352 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = HeadsUpSensor/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "HeadsUp Sensor";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "HeadsUp Sensor connects to the sensor pod, a small box with three microphones that tells which side a sound comes from. Only loudness levels are sent, never audio.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "HeadsUp Sensor sends what it hears (sound names and loudness, never audio) to the HeadsUp display nearby.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "HeadsUp Sensor listens for sirens, horns and other important sounds. Audio is analysed on this iPhone and never recorded or sent anywhere.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "HeadsUp Sensor listens for people calling for help (\"Help!\", \"Hilfe!\"). Speech is recognised on this iPhone only; nothing is recorded or sent anywhere.";
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = de.hackatum.carpilot.sensor;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		C0A000000000000000000353 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = HeadsUpSensor/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "HeadsUp Sensor";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "HeadsUp Sensor connects to the sensor pod, a small box with three microphones that tells which side a sound comes from. Only loudness levels are sent, never audio.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "HeadsUp Sensor sends what it hears (sound names and loudness, never audio) to the HeadsUp display nearby.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "HeadsUp Sensor listens for sirens, horns and other important sounds. Audio is analysed on this iPhone and never recorded or sent anywhere.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "HeadsUp Sensor listens for people calling for help (\"Help!\", \"Hilfe!\"). Speech is recognised on this iPhone only; nothing is recorded or sent anywhere.";
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = de.hackatum.carpilot.sensor;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -568,6 +708,15 @@
 			buildConfigurations = (
 				C0A000000000000000000152 /* Debug */,
 				C0A000000000000000000153 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C0A000000000000000000340 /* Build configuration list for PBXNativeTarget "HeadsUpSensor" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0A000000000000000000352 /* Debug */,
+				C0A000000000000000000353 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

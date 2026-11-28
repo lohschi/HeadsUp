@@ -66,6 +66,11 @@ final class PeerLink: NSObject {
     /// the same role for its desk overlay: an ear joins a Mac only when no iPhone display shows up within a few seconds.
     private var displayHubs: Set<MCPeerID> = []
     private var otherHubs: Set<MCPeerID> = []
+    /// Ear: the one hub this ear works with. Every hub has its own clock, so an ear joined to two would mix their clock
+    /// replies and stamp its readings wrong for both. Another hub is joined only when this one goes away.
+    private var chosenHub: MCPeerID?
+    /// Ear: name of the hub it works with, for the UI and logs.
+    var hubName: String? { chosenHub?.displayName }
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
@@ -117,6 +122,7 @@ final class PeerLink: NSObject {
         offsetSamples = []
         displayHubs = []
         otherHubs = []
+        chosenHub = nil
         clockOffset = 0
         clockSynced = false
         onChange?()
@@ -163,8 +169,8 @@ final class PeerLink: NSObject {
             if role == .hub { send(.pong(id: id, sent: sent, hubTime: Self.now), reliable: true, to: [peer]) }
         case .pong(_, let sent, let hubTime):
             guard role == .ear else { return }
-            // While an iPhone display is connected, only its clock counts.
-            if !displayHubs.isEmpty, !displayHubs.contains(peer), session?.connectedPeers.contains(where: displayHubs.contains) == true { return }
+            // Only the chosen hub's clock counts.
+            if let chosenHub, peer != chosenHub { return }
             // NTP-style: the hub's clock read happened about halfway through the round trip.
             let now = Self.now, roundTrip = now - sent
             guard roundTrip >= 0, roundTrip < 0.5 else { return }
@@ -187,6 +193,7 @@ extension PeerLink: MCSessionDelegate {
             guard let self, session === self.session else { return }
             self.updateConnections()
             if state == .connected, self.role == .ear { self.sendPing() }
+            if state == .notConnected, self.role == .ear, peerID == self.chosenHub { self.forgetHub() }
         }
     }
 
@@ -220,25 +227,48 @@ extension PeerLink: MCNearbyServiceBrowserDelegate {
                   !session.connectedPeers.contains(peerID) else { return }
             if info?["kind"] == "display" {
                 self.displayHubs.insert(peerID)
-                browser.invitePeer(peerID, to: session, withContext: nil, timeout: 10)
-                // Leave a Mac hub joined while no display was around.
-                for other in self.otherHubs where session.connectedPeers.contains(other) { session.cancelConnectPeer(other) }
+                // Keep the display already chosen; a display replaces a Mac hub joined while none was around.
+                if let chosen = self.chosenHub, self.displayHubs.contains(chosen) { return }
+                if let chosen = self.chosenHub { session.cancelConnectPeer(chosen) }
+                self.choose(peerID, browser: browser, session: session)
             } else {
                 self.otherHubs.insert(peerID)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-                    guard let self, let session = self.session, browser === self.browser, self.displayHubs.isEmpty,
+                    guard let self, let session = self.session, browser === self.browser, self.chosenHub == nil,
                           self.otherHubs.contains(peerID), !session.connectedPeers.contains(peerID) else { return }
-                    browser.invitePeer(peerID, to: session, withContext: nil, timeout: 10)
+                    self.choose(peerID, browser: browser, session: session)
                 }
             }
         }
     }
 
+    private func choose(_ hub: MCPeerID, browser: MCNearbyServiceBrowser, session: MCSession) {
+        chosenHub = hub
+        offsetSamples = []
+        clockSynced = false
+        browser.invitePeer(hub, to: session, withContext: nil, timeout: 10)
+    }
+
+    /// The chosen hub went away (or the invitation failed): look again, so the next hub nearby is found.
+    private func forgetHub() {
+        chosenHub = nil
+        offsetSamples = []
+        clockSynced = false
+        displayHubs = []
+        otherHubs = []
+        browser?.stopBrowsingForPeers()
+        browser?.startBrowsingForPeers()
+        onChange?()
+    }
+
     func browser(_ browser: MCNearbyServiceBrowser, lostPeer peerID: MCPeerID) {
         DispatchQueue.main.async { [weak self] in
-            self?.displayHubs.remove(peerID)
-            self?.otherHubs.remove(peerID)
+            guard let self else { return }
+            self.displayHubs.remove(peerID)
+            self.otherHubs.remove(peerID)
+            if peerID == self.chosenHub, self.session?.connectedPeers.contains(peerID) != true { self.forgetHub() }
         }
     }
+
     func browser(_ browser: MCNearbyServiceBrowser, didNotStartBrowsingForPeers error: Error) {}
 }

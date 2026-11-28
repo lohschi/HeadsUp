@@ -1,11 +1,11 @@
 # Demo setup: sensor box → the driver's iPhone (Mac 2) → Mac 1
 
-The **sensor box** sits in the middle of the setup and listens: today it is the real iPhone 12 (HeadsUp in **Ear** mode, its microphone says what a sound is) with the ESP32-S3 sensor pod next to it (three sensors say where it comes from). Later the box becomes one small device. It sends only sound names and loudness, never audio.
+The **sensor box** sits in the middle of the setup and listens: today it is the real iPhone 12 running **HeadsUp Sensor** (a separate small app: its microphone says what a sound is, no map, no alerts) with the ESP32-S3 sensor pod next to it (three sensors say where it comes from). Later the box becomes one small device. It sends only sound names and loudness, never audio.
 
 **Mac 2** plays the driver's own iPhone: the actual HeadsUp app in a simulator, as **display**, with its Apple Watch and the CarPlay screen. **Mac 1** shows the surround view. How the scene travels to the Macs is in [scene-relay.md](scene-relay.md).
 
 ```
-   Sensor box: iPhone 12 (HeadsUp, Ear) + ESP32-S3 pod (left, right, behind)
+   Sensor box: iPhone 12 (HeadsUp Sensor app) + ESP32-S3 pod (left, right, behind)
           pod → iPhone 12: Bluetooth LE, levels 10×/s
           │  Multipeer (Wi-Fi), "phones as ears" link: sound name, confidence, loudness 2×/s + pod levels 10×/s
           ▼
@@ -22,14 +22,14 @@ The **sensor box** sits in the middle of the setup and listens: today it is the 
 
 | Device | Runs | Start with |
 | --- | --- | --- |
-| **iPhone 12** (real, sensor box) | HeadsUp in **Ear** mode (Menu › Set up phones and sensor pod… › This phone is: Ear) | Open the app; its screen shows "EAR", the connection, the microphone and the sensor pod |
+| **iPhone 12** (real, sensor box) | **HeadsUp Sensor** (scheme `HeadsUpSensor`) | Open the app; it shows the microphone, the sensor pod, the display it sends to, what it hears and the pod's direction. (The full HeadsUp app in Ear mode does the same job.) |
 | **ESP32 pod** (sensor box) | Firmware `Hardware/sensorpod/` (flashing: [Hardware/README.md](../Hardware/README.md)) | Power on (USB power bank), next to the iPhone 12 |
 | **Mac 2** (the stronger Mac) | 3 simulators: HeadsUp iPhone (display), HeadsUp Watch, HeadsUp CarPlay (preview) | `Tools/demo/mac2.sh` |
 | **Mac 1** | HeadsUp for Mac, surround view in full screen | `Tools/demo/mac1.sh` |
 
 Both Macs need this repo on `main` and Xcode; Mac 2 also needs the iOS and watchOS simulators (Xcode › Settings › Components). The CarPlay simulator is **not** needed: the CarPlay preview runs on a plain iPhone simulator.
 
-Install HeadsUp on the iPhone 12 from Xcode (on the Mac with the signing team). Remove `com.apple.developer.carplay-maps` from `CarPilot/CarPilot.entitlements` **locally** first; don't commit that.
+Install **HeadsUp Sensor** on the iPhone 12 from Xcode: scheme `HeadsUpSensor`, device iPhone 12, your team, Run. It needs no special entitlements, so it also signs with a free personal team. Its console prints one line per sound (`[Sensor …] Siren 85 % · 18 dB above background · 270° Left (pod, solid) · pod L 14 R 3 Rear 8 dB`). Only one HeadsUp display should run nearby: an ear joins the first display it finds.
 
 ## The day before
 
@@ -44,7 +44,7 @@ Install HeadsUp on the iPhone 12 from Xcode (on the Mac with the signing team). 
 1. **All devices on the same Wi-Fi, Bluetooth on.** Multipeer needs no internet; a phone hotspot or travel router works. The display is a simulator, so it can only be reached through Mac 2's network: the iPhone 12 and Mac 2 **must be on the same Wi-Fi** (the "Wi-Fi on but no network joined" trick doesn't reach a simulator).
 2. **Mac 2:** `Tools/demo/mac2.sh --no-build`. "HeadsUp iPhone" says **Waiting for sensor box**.
 3. **Pod:** power on.
-4. **iPhone 12:** open HeadsUp (Ear). Within a few seconds: "Connected to the display", "Microphone on", "Sensor pod · L … R … Rear … dB". On Mac 2 the status changes to **Listening · sensor box**. Set the iPhone 12 to Do Not Disturb and Auto-Lock Never, keep it plugged in.
+4. **iPhone 12:** open HeadsUp Sensor. Within a few seconds: "Microphone on", "Sensor pod connected", "Sending to the display (…)". On Mac 2 the status changes to **Listening · sensor box**. Set the iPhone 12 to Do Not Disturb and Auto-Lock Never, keep it plugged in.
 5. **Mac 1:** `Tools/demo/mac1.sh`. The status line says "Connected to iPhone … (the HeadsUp iPhone simulator) · last packet 0.1 s ago".
 6. Check: play a siren from a speaker on one side of the box. Within about 2 s "HeadsUp iPhone" shows **Siren** with the edge light on that side, the CarPlay preview and the watch follow, and Mac 1 draws it in that direction.
 
@@ -52,9 +52,10 @@ Install HeadsUp on the iPhone 12 from Xcode (on the Mac with the signing team). 
 
 | Symptom | Fix |
 | --- | --- |
-| "HeadsUp iPhone" stays on "Waiting for sensor box" | Is HeadsUp open on the iPhone 12, in Ear mode, screen on? Same Wi-Fi as Mac 2? Then reopen HeadsUp on the iPhone 12. |
-| iPhone 12 says "Looking for the display…" | Same checks; then `Tools/demo/mac2.sh --no-build` on Mac 2. |
-| iPhone 12 shows "Sensor pod: looking for the pod…" | Pod powered? Bluetooth allowed for HeadsUp? Press RESET on the ESP32. |
+| "HeadsUp iPhone" stays on "Waiting for sensor box" | Is HeadsUp Sensor open on the iPhone 12, screen on? Same Wi-Fi as Mac 2? Then reopen it. |
+| iPhone 12 says "No display connected" | Same checks; then `Tools/demo/mac2.sh --no-build` on Mac 2. |
+| iPhone 12 sends to the wrong display | It joins the first HeadsUp display it finds. Close HeadsUp on other iPhones and simulators nearby, then reopen HeadsUp Sensor. |
+| iPhone 12 shows "Sensor pod: looking for the pod…" | Pod powered? Bluetooth allowed for HeadsUp Sensor? Press RESET on the ESP32. |
 | Sounds show but always "around you" (no direction) | The pod isn't reaching the display: check the pod line on the iPhone 12. |
 | Mac 1 says "Searching for the iPhone…" | `Tools/demo/mac1.sh --no-build`; Mac 1 must be on the same Wi-Fi as Mac 2. |
 | Watch shows "iPhone not connected" | `Tools/demo/mac2.sh --no-build` (the watch app has to start after the iPhone app). |
@@ -72,7 +73,7 @@ Pick the first that works.
 
 ## What each screen shows
 
-- **iPhone 12 (sensor box):** only the Ear screen: where it sits, connection to the display, microphone, sensor pod levels, what it hears.
+- **iPhone 12 (sensor box), HeadsUp Sensor:** microphone, pod and display status, what it hears, the pod's direction (arrow + clock position) and the three level bars, Calibrate / Reset for the pod. No map, no alerts.
 - **Mac 2, HeadsUp iPhone:** the app as the driver sees it: map with the car, each sound as a light along the screen edge on its side, the big alert (what, where, closer or not, what to do).
 - **Mac 2, HeadsUp CarPlay:** the real CarPlay map drawing (`CarMapViewController`) in an 800 × 480 frame with a side strip, labelled as a preview. Real CarPlay can't be shown in the simulator on the current runtimes (README, "CarPlay in the simulator").
 - **Mac 2, HeadsUp Watch:** the alert with icon, direction and hint. The simulator doesn't vibrate.

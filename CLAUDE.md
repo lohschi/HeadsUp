@@ -34,7 +34,7 @@ The demo shows the future product: a **sensor box** listens, and the **driver's 
 
 | Device | What runs | What it shows |
 | --- | --- | --- |
-| **iPhone 12** (real) + **ESP32-S3 pod**, in the middle = the sensor box | HeadsUp in **Ear** mode; pod firmware `Hardware/sensorpod/sensorpod.ino` (BLE to the iPhone 12) | Only the Ear status screen (connection, microphone, pod levels, what it hears). Sends sound names, loudness and the pod's levels to the display. Never audio. |
+| **iPhone 12** (real) + **ESP32-S3 pod**, in the middle = the sensor box | **HeadsUp Sensor** app (`HeadsUpSensor/`); pod firmware `Hardware/sensorpod/sensorpod.ino` (BLE to the iPhone 12) | What it hears, the pod's direction and levels, connection status. No map, no alerts. Sends sound names, loudness and the pod's levels to the display as an ear. Never audio. |
 | **Mac 2** (the stronger Mac) | `Tools/demo/mac2.sh`: **HeadsUp iPhone** (`-display`: hub, display only, shares its scene), **HeadsUp Watch** (paired with it), **HeadsUp CarPlay** (`-carplayPreview -mirror`) | The app as the driver sees it: map, sounds as **edge lights**, the big alert; the watch alert; the CarPlay screen in an 800×480 frame |
 | **Mac 1** ("office Mac") | HeadsUpMac `--surround --no-ear-hub`, full screen (`Tools/demo/mac1.sh`) | Top-down surround view: the box in the middle, the pod's three sensors with level bars, each sound as an arc + icon + name in its direction, trails, the alert |
 
@@ -60,13 +60,16 @@ Full runbook, start order, fallbacks: `docs/demo-setup.md`. Data format between 
 | Listening | `Engine/LiveListener.swift` | Mic, classifier (~2 results/s over 1 s windows), level and noise floor (300–3000 Hz) |
 | Direction | `Engine/Fusion.swift`, `Engine/EarsCoordinator.swift`, `Engine/EarRole.swift` | Combines readings. With the pod: direction **only** from the pod; kinds, confidence and prominence **only** from phones |
 | Sensor pod | `Engine/SensorPodLink.swift` (CoreBluetooth + fake pod), `Engine/SensorPodLevels.swift` (packet, layout, `PodLevels`, `DirectionSource`) | Scan/connect/subscribe/reconnect; each packet → readings `pod-left`, `pod-right`, `pod-rear` |
-| Phones as ears / sensor box | `Engine/PeerLink.swift` | MultipeerConnectivity, service `headsup-ears`, hub/ear roles, clock sync. An ear also forwards its pod's packets (`PodRelay`, 10×/s) and passes pod commands on. An iPhone hub advertises `kind: display`; ears prefer it over the Mac's EarHub |
+| Phones as ears / sensor box | `Engine/PeerLink.swift` | MultipeerConnectivity, service `headsup-ears`, hub/ear roles, clock sync. An ear also forwards its pod's packets (`PodRelay`, 10×/s) and passes pod commands on. An iPhone hub advertises `kind: display`; ears prefer it over the Mac's EarHub. An ear works with **exactly one** hub (each hub has its own clock), the first display it finds |
 | Scene relay | `Engine/SceneRelay.swift` | Sends the scene (events, alert, arrow, `podLevels`) to Macs and mirrors 10×/s; Mirror mode shows another iPhone's scene |
 | Watch | `Engine/WatchBridge.swift`, `Watch/` | Sends the alert to the watch; notifications when the watch app isn't reachable |
 | Drawing | `Map/SoundMapView.swift`, `Map/SoundOverlayView.swift` | Tilted map following the car; edge lights. Shared by iPhone, CarPlay and the CarPlay preview |
 | Screens | `Phone/`, `CarPlay/CarPlaySceneDelegate.swift`, `CarPlayPreview/` | iPhone UI + menu, CarPlay map template, CarPlay preview for Mac 2 |
 | Ears UI | `Ears/` | Setup sheet (role, phones, calibration, **Sensor pod** section: state, three level bars, direction, Calibrate, Reset, direction source, fake pod in DEBUG), ear status screen |
 | Model | `Model/` | `SoundKind` (labels, urgency, cabin sounds), `SoundEvent`, `SoundAlert` |
+
+### Sensor app (`HeadsUpSensor/`, target **HeadsUpSensor**, bundle `de.hackatum.carpilot.sensor`, iOS 17+)
+The iPhone in the sensor box. `SensorBox.swift`: microphone + Apple's classifier (`LiveListener`), the pod over BLE (`SensorPodLink`), direction from the pod's last second (`Fusion.podDirection`), and sends both to the display over `PeerLink` as an ear (`EarReading` + `PodRelay`). `SensorBoxView.swift`: one status screen. It reuses 10 files from `CarPilot/` through the project's membership exceptions (no copies): `Engine/ChimeClassifier, EarRole, Fusion, KeywordSpotter, LiveListener, PeerLink, SensorPodLevels, SensorPodLink`, `Model/SoundEvent, SoundKind`. Keep those free of app-only dependencies (map, SoundEngine, UI palette). No entitlements, so it signs with a free personal team. Console: `[Sensor HH:mm:ss] …` lines. Simulator test: `-fakeSensorPod -fakePodSiren`.
 
 ### Watch app (`HeadsUpWatch/`, target **HeadsUpWatch**, watchOS 10+)
 Alert view, haptic patterns per sound, drive session (physical therapy runtime) and polling. Details: `README-watch.md`.
@@ -126,12 +129,13 @@ See `Hardware/README.md` and `docs/sensor-pod-ble.md`. Key facts:
 - Pod firmware builds, flashes and streams over USB (5,650 Hz per sensor).
 - Whole chain in the simulator with the fake pod: siren shown with edge light from the fake pod's direction (ahead left, right, behind), Ears setup shows live levels, Calibrate works.
 - Scene relay end to end: iPhone simulator → Mac 1 surround view shows the pod's levels and the siren in the pod's direction.
+- HeadsUp Sensor app in the simulator (fake pod + fake siren): status, siren, pod direction and levels on screen and console; it joined one display and the display showed the siren from the pod's direction.
 - Sensor box layout on one Mac: Ear simulator (fake pod + fake siren) → `-display` simulator ("Listening · sensor box", siren from the pod's direction) → Mac 1 surround view with the relayed pod levels.
 - fusion-check 29/29; all three targets build.
 
 **Not working yet / not tested**
 - **Direction from the real pod is not reliable.** First test (phone siren at 1–2 m): behind 100 %, left 30 %, right 0 % (a calibration bug, since fixed in firmware), ahead not run. A phone siren raised the levels only 1–3 dB over the room. Next: flash the current firmware, repeat `--gefuehrt` with a louder speaker at 0.5–1 m, and mount the sensors facing outwards on a box so it shadows the far side.
-- **The real sensor box** (iPhone 12 in Ear mode + real pod over BLE) → display simulator on another Mac, and the end-to-end demo with real hardware on two Macs: latency (sound → display) and hit rate per direction still to measure and write into `Hardware/README.md`.
+- **The real sensor box** (iPhone 12 with HeadsUp Sensor + real pod over BLE) → display simulator on another Mac, and the end-to-end demo with real hardware on two Macs: latency (sound → display) and hit rate per direction still to measure and write into `Hardware/README.md`.
 - Haptics and background delivery on a real Apple Watch; the classifier in a real car.
 - **Help words** (`Engine/KeywordSpotter.swift`, "Help!" / "Hilfe!" → red "Help" light): on-device speech recognition only, and the iOS simulator has none, so they are off there. Untested on a device: on the iPhone 12 (Ear mode or Live), allow speech recognition, shout "Help!" 1–2 m away; the display should show **Help** within ~1.5 s.
 

@@ -21,6 +21,10 @@ A CarPlay app for deaf and hard-of-hearing drivers, and for older drivers with a
 - **Direction (approximate):** on iPhones that support stereo capture, the left/right level difference gives a rough left or right. One phone cannot tell front from back, so live sounds are drawn in front of the car and marked "direction approx."; without stereo they show as "around you". This assumes the phone is mounted facing the driver. It can be turned off in the menu.
 - **Distance** is only shown for demo sounds. Live sounds show loudness instead, because a single microphone cannot measure distance.
 
+### The demo setup
+
+A real iPhone 12 sits in the middle with the **sensor pod** (an ESP32-S3 with three sound sensors on the left, right and behind, see [Hardware/README.md](Hardware/README.md)). The iPhone says what a sound is; the pod says which side it comes from, over Bluetooth. The iPhone sends what it shows to two Macs: **Mac 1** shows a surround view of the sounds, **Mac 2** mirrors the iPhone, its Apple Watch and the CarPlay screen in simulators. Sounds appear on the iPhone and CarPlay as a light along the screen edge on their side. How to run it: [docs/demo-setup.md](docs/demo-setup.md).
+
 ### Demo mode
 
 **Demo drive** replays the prototype's simulated city drive: a train on the right, people on the left, then an ambulance from behind. Single sounds can be triggered from the iPhone menu or from **Test** on the CarPlay screen, in either mode. The simulator starts in demo mode; a real iPhone starts on the live microphone.

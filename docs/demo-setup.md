@@ -20,11 +20,11 @@ The real iPhone sits in the middle of the setup and does all the listening. Two 
 | Device | Runs | Start with |
 | --- | --- | --- |
 | **iPhone 12** (real) | HeadsUp, **Live microphone**, Menu › **Share with Macs nearby** on | Open the app |
-| **ESP32 pod** | Sensor firmware (`Hardware/`, on the sensor pod branch) | Power on, near the iPhone |
+| **ESP32 pod** | Sensor firmware `Hardware/sensorpod/` (flashing: [Hardware/README.md](../Hardware/README.md)) | Power on, near the iPhone |
 | **Mac 1** | HeadsUp for Mac, surround view in full screen | `Tools/demo/mac1.sh` |
 | **Mac 2** | 3 simulators: HeadsUp Mirror (iPhone), HeadsUp Watch, HeadsUp CarPlay (preview) | `Tools/demo/mac2.sh` |
 
-Both Macs need this repo checked out on the `mac-displays` branch (or later) and Xcode with the iOS and watchOS simulators (Mac 2) installed. Install HeadsUp on the iPhone from Xcode. Remove `com.apple.developer.carplay-maps` from `CarPilot/CarPilot.entitlements` **locally** first; don't commit that.
+Both Macs need this repo checked out on `main` and Xcode with the iOS and watchOS simulators (Mac 2) installed. Install HeadsUp on the iPhone from Xcode. Remove `com.apple.developer.carplay-maps` from `CarPilot/CarPilot.entitlements` **locally** first; don't commit that.
 
 ## The day before
 

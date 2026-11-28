@@ -81,8 +81,8 @@ struct SceneArrowWire: Codable, Equatable {
     var isSolid: Bool
 }
 
-/// Same field names as `PodLevels` in CarPilot/Engine/SensorPodLevels.swift (sensor pod branch), kept as its own
-/// type so this file doesn't depend on that branch.
+/// Same field names as `PodLevels` in CarPilot/Engine/SensorPodLevels.swift, kept as its own
+/// type so the wire format stays independent of the app type.
 struct PodLevelsWire: Codable, Equatable {
     /// dB above each sensor's background, after calibration.
     var left: Double

@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="en">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta charset="utf-8">
+<title>CarPilot</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: one in-car screen. Tilted navigation map with sound pop-ups on the left, one large glanceable alert on the right;
+   stacks when the screen is portrait. Dark-first (cabin display), light variant for daytime. */
+:root {
+  --bg: #070a0d;
+  --panel: #0f151a;
+  --panel-2: #151d24;
+  --line: #222e37;
+  --fg: #eef3f6;
+  --muted: #8193a0;
+  --accent: #3fd8c6;
+  --crit: #ff5252;
+  --crit-2: #4f7dff;
+  --warn: #ffb224;
+  --ok: #4fd18b;
+  --veh: #a493ff;
+  /* map */
+  --land: #1b1f24;
+  --block: #23282e;
+  --park: #1d3024;
+  --road: #3a4149;
+  --casing: #2a3037;
+  --route: #3d8bff;
+  --rail: #545b64;
+  --bubble: #1b232a;
+  --f-display: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", sans-serif;
+  --f-body: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #e7ecef; --panel: #f8fafb; --panel-2: #edf1f4; --line: #cbd5dc; --fg: #0e151a; --muted: #52626c;
+    --accent: #0b8f83; --crit: #d42a2a; --crit-2: #2753d8; --warn: #b86e00; --ok: #1d8f4e; --veh: #5f49d4;
+    --land: #f2efe9; --block: #e6e1d8; --park: #cfe6c3; --road: #ffffff; --casing: #d8d2c7; --route: #2f7cf6; --rail: #aaa49a; --bubble: #ffffff;
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #e7ecef; --panel: #f8fafb; --panel-2: #edf1f4; --line: #cbd5dc; --fg: #0e151a; --muted: #52626c;
+  --accent: #0b8f83; --crit: #d42a2a; --crit-2: #2753d8; --warn: #b86e00; --ok: #1d8f4e; --veh: #5f49d4;
+  --land: #f2efe9; --block: #e6e1d8; --park: #cfe6c3; --road: #ffffff; --casing: #d8d2c7; --route: #2f7cf6; --rail: #aaa49a; --bubble: #ffffff;
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: 16px; line-height: 1.3; overflow: hidden; }
+
+.screen {
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
+  gap: 14px;
+  padding-block: 14px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+
+.map-box { position: relative; min-height: 0; min-width: 0; background: var(--land); border-radius: 22px; overflow: hidden; }
+#map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.tag { position: absolute; left: 14px; top: 12px; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 12px; background: color-mix(in srgb, var(--bubble) 88%, transparent); font-family: var(--f-display); font-weight: 700; font-size: 17px; letter-spacing: .06em; text-transform: uppercase; pointer-events: none; }
+.tag span { color: var(--accent); }
+.tag small { font-family: var(--f-body); font-weight: 600; font-size: 10.5px; letter-spacing: .1em; color: var(--muted); }
+
+/* The one alert */
+.alert {
+  min-height: 0; min-width: 0;
+  display: flex; flex-direction: column; justify-content: center; gap: 18px;
+  padding: 26px; border-radius: 22px; background: var(--panel);
+  border: 2px solid transparent; transition: background-color .3s, border-color .3s;
+}
+.alert .dir { width: 112px; height: 112px; border-radius: 26px; display: grid; place-items: center; background: var(--panel-2); color: var(--ok); }
+.alert .dir svg { width: 70px; height: 70px; stroke-width: 2.4; transition: transform .3s ease-out; }
+.alert .title { margin: 0; font-family: var(--f-display); font-weight: 700; font-size: clamp(34px, 4.4vw, 58px); line-height: .98; text-transform: uppercase; letter-spacing: .01em; text-wrap: balance; color: var(--ok); }
+.alert .where { font-size: clamp(19px, 2vw, 26px); font-weight: 600; font-variant-numeric: tabular-nums; }
+.alert .where span { color: var(--muted); font-weight: 500; }
+.alert .hint { font-size: clamp(17px, 1.7vw, 22px); font-weight: 600; color: var(--muted); text-wrap: balance; }
+.alert .also { display: flex; flex-wrap: wrap; gap: 8px; }
+.alert .also:empty { display: none; }
+.mini { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 12px; background: var(--panel-2); font-weight: 600; font-size: 15px; font-variant-numeric: tabular-nums; }
+.mini .ico { width: 18px; height: 18px; }
+.mini.veh { color: var(--veh); }
+.mini.veh b { color: var(--fg); font-weight: 600; }
+
+.alert[data-level="critical"] { background: color-mix(in srgb, var(--crit) 17%, var(--panel)); border-color: var(--crit); }
+.alert[data-level="critical"] .dir { background: var(--crit); color: #fff; }
+.alert[data-level="critical"] .title, .alert[data-level="critical"] .hint { color: var(--crit); }
+.alert[data-level="high"] { background: color-mix(in srgb, var(--warn) 14%, var(--panel)); border-color: var(--warn); }
+.alert[data-level="high"] .dir { background: var(--warn); color: #111; }
+.alert[data-level="high"] .title, .alert[data-level="high"] .hint { color: var(--warn); }
+
+.lvl-critical { color: var(--crit); } .lvl-high { color: var(--warn); }
+.ico { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Demo trigger, kept out of the driver's way */
+.demo-btn { position: absolute; right: 12px; top: 12px; font: 600 12px var(--f-body); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); background: color-mix(in srgb, var(--bubble) 88%, transparent); border: 1px solid var(--line); border-radius: 999px; padding: 6px 11px; cursor: pointer; }
+.demo-btn:hover { color: var(--fg); }
+.demo { position: absolute; right: 12px; top: 48px; width: min(280px, calc(100% - 24px)); background: var(--panel-2); border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 12px 30px rgba(0,0,0,.35); z-index: 2; }
+.demo p { margin: 0; font-size: 12px; color: var(--muted); }
+.demo .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.demo button { display: inline-flex; align-items: center; gap: 6px; font: 600 13px var(--f-body); padding: 7px 9px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; text-align: left; }
+.demo button:hover { border-color: var(--accent); }
+.demo .ico { width: 16px; height: 16px; flex: none; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+#halo { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 50; }
+
+@media (max-aspect-ratio: 1/1), (max-width: 640px) {
+  body { overflow: auto; }
+  html, body, .screen { height: auto; }
+  .screen { grid-template-columns: minmax(0, 1fr); }
+  .map-box { height: min(110vw, 580px); }
+  .alert { padding: 20px; gap: 14px; }
+  .alert .dir { width: 84px; height: 84px; border-radius: 20px; }
+  .alert .dir svg { width: 54px; height: 54px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .alert, .alert .dir svg { transition: none; }
+}
+</style>
+
+<div class="screen">
+  <section class="map-box" aria-label="Map around the car with sound pop-ups">
+    <canvas id="map" aria-label="Navigation map with detected sounds shown where they come from"></canvas>
+    <div class="tag">Car<span>Pilot</span><small>Simulated sound</small></div>
+    <button type="button" class="demo-btn" id="demoBtn" aria-expanded="false" aria-controls="demo">Demo</button>
+    <div class="demo" id="demo" hidden>
+      <p>Trigger a sound</p>
+      <div class="grid" id="triggers"></div>
+    </div>
+  </section>
+
+  <section class="alert" id="alert" data-level="calm" role="status" aria-live="polite">
+    <div class="dir"><svg viewBox="0 0 24 24" class="ico" id="aArrow"><path d="M5 12l5 5L20 7"/></svg></div>
+    <h1 class="title" id="aTitle">All clear</h1>
+    <div class="where" id="aWhere"><span>No important sounds</span></div>
+    <div class="hint" id="aHint"></div>
+    <div class="also" id="aAlso"></div>
+  </section>
+</div>
+<canvas id="halo" aria-hidden="true"></canvas>
+
+<script>
+(() => {
+"use strict";
+
+const ICONS = {
+  siren: "M7 19v-6a5 5 0 0 1 10 0v6M4 19h16M12 3v2M5 6l1.5 1.5M19 6l-1.5 1.5M10 13a2 2 0 0 1 2-2",
+  horn: "M3 10v4h3l6 4V6L6 10H3zM15.5 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11",
+  train: "M8 3h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM5 10h14M8 21l2-4M16 21l-2-4M8.5 13.5h.01M15.5 13.5h.01",
+  screech: "M3 10a6 6 0 1 0 12 0a6 6 0 1 0-12 0M7 10a2 2 0 1 0 4 0a2 2 0 1 0-4 0M15 19h6M11 22h8M17 16h4",
+  bike: "M2 16.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M15 16.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M5.5 16.5L9 10h6l3.5 6.5M9 10l3 6.5h3.5M13.5 6H16l-1 4",
+  shout: "M5 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M2 21v-1.5a6 6 0 0 1 12 0V21M17 5l3-2M17 9h4M17 13l3 2",
+  people: "M4 8a3 3 0 1 0 6 0a3 3 0 1 0-6 0M14 8a3 3 0 1 0 6 0a3 3 0 1 0-6 0M2 20v-1a5 5 0 0 1 10 0v1M12 20v-1a5 5 0 0 1 10 0v1",
+  blinker: "M10 5l-7 7 7 7M3 12h11M17 8v8M21 8v8",
+  seatbelt: "M10 4a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 21v-6a5 5 0 0 1 10 0v6M8 9l9 12",
+  knock: "M5 9h3l2-2h4l2 2h2v3h2v-2h1v7h-1v-2h-2v3h-3l-2 2h-3l-2-2H5zM2 11v4",
+  arrow: "M12 3v18M5 10l7-7 7 7",
+  check: "M5 12l5 5L20 7"
+};
+const svgIcon = k => `<svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="${ICONS[k]}"/></svg>`;
+const pathCache = {};
+const P = k => pathCache[k] || (pathCache[k] = new Path2D(ICONS[k]));
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const side = () => (Math.random() < 0.5 ? -1 : 1);
+const PRI = { critical: 2, high: 1 };
+
+/* ---------- Map world ---------- */
+// Metres. The car drives north (y) in the right lane of a main road at x = 0.
+// Cross streets every 110 m, a side street at x = -70, a railway at x = 50.
+const BLOCK = 110, RAIL_X = 50;
+const STREETS = ["Lindenstraße", "Schillerstraße", "Ahornweg", "Bahnhofstraße", "Gartenstraße", "Mühlweg", "Bergstraße"];
+const nextCross = (minRel) => { const k = Math.ceil((S.carY + minRel) / BLOCK); return k * BLOCK - S.carY; };
+
+// Positions relative to the car: x = right, y = forward. world:true = stationary on the ground.
+const TYPES = {
+  siren: { label: "Siren", level: "critical", db: 108, ripple: 2.4,
+    make: sp => {
+      const r = Math.random();
+      if (r < 0.6) return { x: side() * rand(1, 4), y: -rand(70, 100), vx: 0, vy: rand(7, 13), life: 40 };
+      if (r < 0.85) return { x: -3.5, y: rand(80, 105), vx: 0, vy: -(sp + rand(10, 14)), life: 40 };
+      const s = side(); return { x: s * 95, y: nextCross(30), vx: -s * rand(10, 14), vy: 0, world: true, life: 30 };
+    },
+    hint: ev => ev.trend < 0 ? "Make way: pull over to the right" : "Moving away. Check before you continue" },
+  train: { label: "Train horn", level: "critical", db: 112, ripple: 1.2,
+    make: () => ({ x: RAIL_X, y: rand(60, 100), vx: 0, vy: -rand(2, 5), life: 12 }),
+    hint: () => "Watch for the level crossing" },
+  screech: { label: "Screeching tyres", level: "critical", db: 98, ripple: 3.2,
+    make: () => ({ x: rand(-40, 40), y: nextCross(20), vx: 0, vy: 0, world: true, life: 2.4 }),
+    hint: () => "Hard braking nearby. Slow down" },
+  horn: { label: "Car horn", level: "high", db: 102, ripple: 2.8,
+    make: () => ({ x: pick([-3.5, 0]), y: side() * rand(8, 28), vx: 0, vy: 0, life: rand(1.6, 2.8) }),
+    hint: () => "Someone is honking. Check your mirrors" },
+  bike: { label: "Bicycle bell", level: "high", db: 82, ripple: 2.0,
+    make: sp => ({ x: 2.6, y: rand(6, 18), vx: 0, vy: -Math.max(0, sp - 5), life: 6 }),
+    hint: () => "Cyclist close by. Check your blind spot" },
+  shout: { label: "Shout", level: "high", db: 86, ripple: 2.2,
+    make: () => ({ x: side() * rand(6, 10), y: rand(4, 22), vx: 0, vy: 0, world: true, life: 2 }),
+    hint: () => "Someone is shouting. Slow down" },
+  people: { label: "People", level: "high", db: 80, ripple: 1.6,
+    make: () => ({ x: side() * rand(6, 9), y: rand(8, 30), vx: 0, vy: 0, world: true, life: 3.5 }),
+    hint: () => "People nearby. Watch for pedestrians" }
+};
+const CAR_TYPES = {
+  blinker: { label: "Turn signal still on", icon: "blinker" },
+  seatbelt: { label: "Seatbelt chime", icon: "seatbelt" },
+  knock: { label: "Engine noise", icon: "knock" }
+};
+const RATES = { horn: 1.5, bike: 1, shout: 0.5, people: 0.8, siren: 0.5, screech: 0.2, train: 0.3 }; // per minute, a calm city drive
+const SPEED = 13, AMB = 62, THR = 6;
+
+const S = { t: 0, carY: 0, events: [], car: [], nextId: 1, nextCar: 90, amb: AMB, sirenIn: 0, nextScene: 50 };
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const speed = () => SPEED * (1 + 0.06 * Math.sin(S.t * 0.13));
+
+function spawn(type, over) {
+  const T = TYPES[type];
+  const s = Object.assign(T.make(speed()), over || {});
+  const d = Math.hypot(s.x, s.y);
+  const ev = { id: S.nextId++, type, x: s.x, y: s.y, vx: s.vx, vy: s.vy,
+    world: !!s.world, life: s.life, age: 0, d, prevD: d, trend: 0, db: 0, seed: Math.random() * 100, buzzed: false };
+  S.events.push(ev);
+  if (S.events.length > 6) S.events.shift();
+  return ev;
+}
+function spawnCar(key) {
+  key = key || pick(Object.keys(CAR_TYPES));
+  if (S.car.some(c => c.key === key)) return;
+  S.car.push({ id: S.nextId++, key, age: 0, life: key === "blinker" ? 30 : 12 });
+}
+
+const bearing = ev => (Math.atan2(ev.x, ev.y) * 180 / Math.PI + 360) % 360;
+const clockOf = deg => (Math.round(deg / 30) % 12) || 12;
+const SECTORS = ["Ahead", "Ahead right", "Right", "Behind right", "Behind", "Behind left", "Left", "Ahead left"];
+const sectorOf = deg => SECTORS[Math.round(deg / 45) % 8];
+const visible = ev => ev.db >= S.amb + THR;
+const isBehind = ev => ev.y < -2.5;
+const trendTxt = ev => ev.trend < -0.5 ? "approaching" : ev.trend > 0.5 ? "moving away" : "not moving";
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const loudOf = ev => clamp((ev.db - S.amb - THR) / 30, 0, 1);
+
+function update(dt) {
+  const sp = speed();
+  S.carY += sp * dt;
+  S.amb = AMB + 1.5 * Math.sin(S.t * 0.7) + 0.8 * Math.sin(S.t * 2.3);
+  for (const ev of S.events) {
+    const T = TYPES[ev.type];
+    ev.x += ev.vx * dt;
+    ev.y += (ev.vy - (ev.world ? sp : 0)) * dt;
+    ev.age += dt;
+    ev.d = Math.hypot(ev.x, ev.y);
+    ev.trend += (((ev.d - ev.prevD) / dt) - ev.trend) * 0.15;
+    ev.prevD = ev.d;
+    ev.db = T.db - 20 * Math.log10(Math.max(ev.d, 1) / 5) + 1.5 * Math.sin(ev.age * 3 + ev.seed);
+    if (visible(ev) && !ev.buzzed && T.level === "critical") {
+      ev.buzzed = true;
+      if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) { try { navigator.vibrate([220, 120, 220]); } catch (e) {} }
+    }
+  }
+  S.events = S.events.filter(ev => ev.age < ev.life && ev.d < 125);
+  const busy = S.events.filter(visible).length >= 2; // never more than two sounds on screen at once
+  for (const [type, perMin] of Object.entries(RATES)) {
+    if (!busy && Math.random() < perMin / 60 * dt) {
+      if ((type === "siren" || type === "train") && S.events.some(e => TYPES[e.type].level === "critical")) continue;
+      spawn(type);
+    }
+  }
+  for (const c of S.car) c.age += dt;
+  S.car = S.car.filter(c => c.age < c.life);
+  S.nextCar -= dt;
+  if (S.nextCar <= 0) { spawnCar(); S.nextCar = rand(90, 150); }
+}
+
+/* ---------- Colours ---------- */
+let C = {};
+const TOKENS = ["bg", "panel", "panel-2", "line", "fg", "muted", "accent", "crit", "crit-2", "warn", "ok",
+  "land", "block", "park", "road", "casing", "route", "rail", "bubble"];
+function readTokens() {
+  const cs = getComputedStyle(document.documentElement);
+  for (const k of TOKENS) C[k] = cs.getPropertyValue("--" + k).trim();
+}
+function rgba(hex, a) {
+  const h = hex.replace("#", "");
+  const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${clamp(a, 0, 1)})`;
+}
+function colorFor(ev) {
+  if (ev.type === "siren" && !reduceMotion.matches) return (Math.floor(S.t * 2) % 2) ? C["crit-2"] : C.crit;
+  return TYPES[ev.type].level === "critical" ? C.crit : C.warn;
+}
+// 1.5 Hz pulse, well under the 3 Hz photosensitivity limit
+const pulseOf = ev => (reduceMotion.matches || TYPES[ev.type].level !== "critical") ? 1 : 0.6 + 0.4 * Math.sin(S.t * Math.PI * 3);
+const FONTS = {};
+const font = role => FONTS[role] || (FONTS[role] = getComputedStyle(document.documentElement).getPropertyValue("--f-" + role).trim());
+
+/* ---------- Canvas helpers ---------- */
+const map = document.getElementById("map");
+const mctx = map.getContext("2d");
+function fit(cv, w, h) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  cv.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+function drawIcon(ctx, k, x, y, size, color, lw) {
+  ctx.save(); ctx.translate(x - size / 2, y - size / 2);
+  const s = size / 24; ctx.scale(s, s);
+  ctx.lineWidth = lw / s; ctx.strokeStyle = color; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.stroke(P(k)); ctx.restore();
+}
+function rrect(ctx, x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+/* ---------- Tilted map projection (camera behind and above the car) ---------- */
+let V = null;
+function proj(x, y) {
+  const z = y + V.D;
+  if (z < 0.5) return null;
+  const k = V.D / z;
+  return { x: V.cx + x * V.kx * k, y: V.hz + (V.cy0 - V.hz) * k, k };
+}
+const Y1 = 420;
+function quad(ctx, x0, x1, y0, y1, fill) {
+  y0 = Math.max(y0, -V.D + 1); y1 = Math.min(y1, Y1);
+  if (y1 <= y0) return;
+  const a = proj(x0, y0), b = proj(x1, y0), c = proj(x1, y1), d = proj(x0, y1);
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.closePath();
+  ctx.fillStyle = fill; ctx.fill();
+}
+const hash = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h = (h ^ (h >> 13)) * 1274126177 | 0; return (h ^ (h >> 16)) >>> 0; };
+
+function drawMap(ctx, w, h) {
+  ctx.fillStyle = C.land; ctx.fillRect(0, 0, w, h);
+  const yMin = -V.D + 1;
+  const k0 = Math.floor((S.carY + yMin) / BLOCK) - 1, k1 = Math.ceil((S.carY + Y1) / BLOCK);
+  const COLS = [[-200, -76], [-64, -10], [7, 46], [55, 200]];
+  // blocks and parks
+  for (let k = k0; k <= k1; k++) {
+    const r = k * BLOCK - S.carY;
+    COLS.forEach(([x0, x1], i) => quad(ctx, x0, x1, r + 6, r + BLOCK - 6, hash(k, i) % 5 === 0 ? C.park : C.block));
+  }
+  // road casings, then fills
+  const roads = [[-6.5, 4.6, yMin, Y1], [-76, -64, yMin, Y1]];
+  for (let k = k0; k <= k1; k++) { const r = k * BLOCK - S.carY; roads.push([-200, 200, r - 6, r + 6]); }
+  for (const [x0, x1, y0, y1] of roads) quad(ctx, x0, x1, y0, y1, C.casing);
+  for (const [x0, x1, y0, y1] of roads) quad(ctx, x0 + 1.2, x1 - 1.2, y0 + (y1 - y0 > 20 ? 0 : 1.2), y1 - (y1 - y0 > 20 ? 0 : 1.2), C.road);
+  // lane divider on the main road, moving with the car
+  const off = S.carY % 9;
+  for (let y = -off - 18; y < 220; y += 9) quad(ctx, -1.85, -1.65, y, y + 4, rgba(C.casing, 0.9));
+  // railway with level crossings
+  quad(ctx, RAIL_X - 1.6, RAIL_X + 1.6, yMin, Y1, C.rail);
+  for (let y = -(S.carY % 8) - 16; y < 300; y += 8) quad(ctx, RAIL_X - 0.25, RAIL_X + 0.25, y, y + 4, C.road);
+  // route ahead in the own lane
+  quad(ctx, -1.1, 1.1, 0, Y1, rgba(C.route, 0.85));
+  // street names
+  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
+  for (let k = k0; k <= k1; k++) {
+    const r = k * BLOCK - S.carY;
+    if (r < 12 || r > 260) continue;
+    const p = proj(-34, r); if (!p) continue;
+    const size = clamp(15 * p.k * 1.6, 9, 15);
+    ctx.font = `600 ${size}px ${font("body")}`;
+    ctx.strokeStyle = C.land; ctx.lineWidth = 4; ctx.strokeText(STREETS[((k % STREETS.length) + STREETS.length) % STREETS.length], p.x, p.y);
+    ctx.fillStyle = C.muted; ctx.fillText(STREETS[((k % STREETS.length) + STREETS.length) % STREETS.length], p.x, p.y);
+  }
+  // haze toward the horizon
+  const hzEnd = V.hz + (V.cy0 - V.hz) * 0.28;
+  const g = ctx.createLinearGradient(0, 0, 0, hzEnd);
+  g.addColorStop(0, rgba(C.land, 1)); g.addColorStop(1, rgba(C.land, 0));
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, hzEnd);
+}
+
+function drawPuck(ctx) {
+  const p = proj(0, 0);
+  ctx.save();
+  ctx.fillStyle = rgba(C.route, 0.18); ctx.beginPath(); ctx.arc(p.x, p.y, 30, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowColor = "rgba(0,0,0,.3)"; ctx.shadowBlur = 8; ctx.shadowOffsetY = 2;
+  ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(p.x, p.y, 17, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowColor = "transparent";
+  ctx.fillStyle = C.route; ctx.beginPath(); ctx.arc(p.x, p.y, 13.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath(); ctx.moveTo(p.x, p.y - 8); ctx.lineTo(p.x + 6.5, p.y + 6.5); ctx.lineTo(p.x, p.y + 3); ctx.lineTo(p.x - 6.5, p.y + 6.5); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  return p;
+}
+
+/* ---------- Sound pop-ups ---------- */
+// Pop-in with a little overshoot, shrink away at the end.
+function popOf(ev) {
+  if (reduceMotion.matches) return clamp(Math.min(ev.age / 0.15, (ev.life - ev.age) / 0.3), 0, 1);
+  const t = clamp(ev.age / 0.45, 0, 1), c1 = 1.9, c3 = c1 + 1;
+  const inS = 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+  const out = clamp((ev.life - ev.age) / 0.35, 0, 1);
+  return Math.max(0, inS * out);
+}
+
+function bubble(ctx, ev, anchor, s, col, grey, W, H, tail) {
+  const T = TYPES[ev.type];
+  const name = T.label, dist = `${Math.round(ev.d)} m`;
+  ctx.font = `700 ${17 * s}px ${font("display")}`; const nw = ctx.measureText(name.toUpperCase()).width;
+  ctx.font = `500 ${12 * s}px ${font("mono")}`; const dw = ctx.measureText(dist).width;
+  const h = 44 * s, r = 15 * s, pad = 7 * s, aw = 22 * s;
+  const bw = pad + 2 * r + 9 * s + Math.max(nw, dw) + 10 * s + aw + pad;
+  let bx = anchor.x - bw / 2, by = anchor.y - h - (tail ? 12 * s : 0);
+  const clipped = bx < 8 || bx + bw > W - 8 || by < 54 || by + h > H - 8;
+  bx = clamp(bx, 8, W - bw - 8); by = clamp(by, 54, H - h - 8);
+  const ink = grey ? C.muted : col;
+  ctx.save();
+  // shadow + body
+  ctx.shadowColor = "rgba(0,0,0,.28)"; ctx.shadowBlur = 14 * s; ctx.shadowOffsetY = 4 * s;
+  rrect(ctx, bx, by, bw, h, h / 2); ctx.fillStyle = C.bubble; ctx.fill();
+  ctx.shadowColor = "transparent";
+  // tail down to the spot the sound comes from
+  if (tail && !clipped) {
+    ctx.beginPath(); ctx.moveTo(anchor.x - 8 * s, by + h - 1); ctx.lineTo(anchor.x + 8 * s, by + h - 1); ctx.lineTo(anchor.x, anchor.y); ctx.closePath();
+    ctx.fillStyle = C.bubble; ctx.fill();
+  }
+  rrect(ctx, bx, by, bw, h, h / 2); ctx.strokeStyle = rgba(ink, grey ? 0.5 : 0.9); ctx.lineWidth = 2 * s; ctx.stroke();
+  // icon disc
+  const icx = bx + pad + r, icy = by + h / 2;
+  ctx.fillStyle = grey ? rgba(C.muted, 0.35) : col; ctx.beginPath(); ctx.arc(icx, icy, r, 0, Math.PI * 2); ctx.fill();
+  drawIcon(ctx, ev.type, icx, icy, 19 * s, grey ? C.fg : (T.level === "critical" ? "#ffffff" : "#111111"), 2.3);
+  // name + distance
+  const tx = icx + r + 9 * s;
+  ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  ctx.font = `700 ${17 * s}px ${font("display")}`; ctx.fillStyle = grey ? C.muted : C.fg;
+  ctx.fillText(name.toUpperCase(), tx, by + h / 2 + 1 * s);
+  ctx.font = `500 ${12 * s}px ${font("mono")}`; ctx.fillStyle = C.muted;
+  ctx.fillText(dist, tx, by + h / 2 + 15 * s);
+  // direction arrow: where the sound is, as seen from the driver's seat
+  const ax = bx + bw - pad - aw / 2, ay = by + h / 2;
+  ctx.save(); ctx.translate(ax, ay); ctx.rotate(bearing(ev) * Math.PI / 180);
+  ctx.fillStyle = ink;
+  ctx.beginPath(); ctx.moveTo(0, -aw * 0.45); ctx.lineTo(aw * 0.36, aw * 0.3); ctx.lineTo(0, aw * 0.12); ctx.lineTo(-aw * 0.36, aw * 0.3); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.restore();
+}
+
+function drawMapView() {
+  const w = map.clientWidth, h = map.clientHeight;
+  if (!w || !h) return;
+  fit(map, w, h);
+  const ctx = mctx;
+  // zoom so the railway (50 m to the right) sits well inside the map at the car's depth
+  V = { D: 26, cx: w / 2, hz: h * 0.05, cy0: h * 0.78, kx: Math.min(w * 0.36, h * 0.42) / RAIL_X };
+  drawMap(ctx, w, h);
+
+  const live = S.events.filter(visible);
+  const ahead = live.filter(ev => !isBehind(ev)).sort((a, b) => b.d - a.d);   // far first, near on top
+  const behind = live.filter(isBehind);
+
+  // ground spot + ripple where each sound is
+  const spots = [];
+  for (const ev of ahead) {
+    const p = proj(ev.x, Math.min(ev.y, Y1 - 20));
+    const col = colorFor(ev), a = pulseOf(ev) * clamp(popOf(ev), 0, 1);
+    const gx = p.x, gy = p.y;
+    if (gx > -40 && gx < w + 40 && gy > 0 && gy < h + 40) {
+      ctx.save(); ctx.translate(gx, gy); ctx.scale(1, 0.4);
+      const rad = 10 + 26 * loudOf(ev);
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rad * 1.4);
+      g.addColorStop(0, rgba(col, 0.6 * a)); g.addColorStop(1, rgba(col, 0));
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, rad * 1.4, 0, Math.PI * 2); ctx.fill();
+      if (!reduceMotion.matches) {
+        const f = (S.t * TYPES[ev.type].ripple / 2) % 1;
+        ctx.strokeStyle = rgba(col, (1 - f) * 0.8 * a); ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(0, 0, rad * (0.5 + f * 1.3), 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    spots.push({ ev, anchor: { x: gx, y: gy } });
+  }
+
+  drawPuck(ctx);
+
+  // pop-ups: the louder (closer) the sound, the bigger the bubble
+  for (const { ev, anchor } of spots) {
+    const pop = popOf(ev);
+    if (pop <= 0.02) continue;
+    const s = (0.78 + 0.72 * loudOf(ev)) * pop * clamp(w / 520, 0.75, 1.15);
+    bubble(ctx, ev, anchor, s, colorFor(ev), false, w, h, true);
+  }
+  // behind the car: small grey bubbles along the bottom edge, no colour
+  behind.forEach((ev, i) => {
+    const pop = popOf(ev); if (pop <= 0.02) return;
+    const x = clamp(w / 2 + (ev.x < -1.2 ? -1 : ev.x > 1.2 ? 1 : 0) * w * 0.26 + i * 8, 60, w - 60);
+    bubble(ctx, ev, { x, y: h - 4 }, 0.8 * pop * clamp(w / 520, 0.75, 1.15), C.muted, true, w, h, false);
+  });
+}
+
+/* ---------- Edge glow ---------- */
+const halo = document.getElementById("halo");
+const hctx = halo.getContext("2d");
+function drawHalo() {
+  const W = window.innerWidth, H = window.innerHeight;
+  fit(halo, W, H);
+  hctx.clearRect(0, 0, W, H);
+  const cx = W / 2, cy = H / 2;
+  for (const ev of S.events) {
+    if (!visible(ev) || isBehind(ev)) continue;
+    const base = TYPES[ev.type].level === "critical" ? 0.4 : 0.18;
+    const loud = Math.max(0.25, loudOf(ev));
+    const a = base * loud * clamp(popOf(ev), 0, 1) * pulseOf(ev);
+    const rad = bearing(ev) * Math.PI / 180, dx = Math.sin(rad), dy = -Math.cos(rad);
+    const t = Math.min(Math.abs(dx) > 1e-6 ? cx / Math.abs(dx) : Infinity, Math.abs(dy) > 1e-6 ? cy / Math.abs(dy) : Infinity);
+    const px = cx + dx * t, py = cy + dy * t, size = Math.min(W, H) * (0.2 + 0.2 * loud), col = colorFor(ev);
+    const g = hctx.createRadialGradient(px, py, 0, px, py, size);
+    g.addColorStop(0, rgba(col, a)); g.addColorStop(0.45, rgba(col, a * 0.45)); g.addColorStop(1, rgba(col, 0));
+    hctx.fillStyle = g; hctx.fillRect(0, 0, W, H);
+  }
+}
+
+/* ---------- Alert ---------- */
+const $ = id => document.getElementById(id);
+let lastTopId = null, lastAlso = "";
+function renderAlert() {
+  // Behind the car only an approaching siren still raises the alert; everything else that is behind stays quiet.
+  const list = S.events.filter(ev => visible(ev) && (!isBehind(ev) || (ev.type === "siren" && ev.trend < -0.5)))
+    .sort((a, b) => PRI[TYPES[b.type].level] - PRI[TYPES[a.type].level] || b.db - a.db);
+  // Keep the current alert unless something more urgent or clearly louder (4 dB) shows up.
+  const prev = list.find(ev => ev.id === lastTopId);
+  if (prev && list[0] !== prev && PRI[TYPES[list[0].type].level] === PRI[TYPES[prev.type].level] && list[0].db < prev.db + 4) {
+    list.splice(list.indexOf(prev), 1); list.unshift(prev);
+  }
+  const top = list[0], el = $("alert");
+  if (!top) {
+    if (el.dataset.level !== "calm") {
+      el.dataset.level = "calm";
+      $("aArrow").innerHTML = `<path d="${ICONS.check}"/>`; $("aArrow").style.transform = "";
+      $("aTitle").textContent = "All clear";
+      $("aWhere").innerHTML = "<span>No important sounds</span>";
+      $("aHint").textContent = "";
+    }
+    lastTopId = null;
+  } else {
+    const T = TYPES[top.type], deg = bearing(top);
+    el.dataset.level = T.level;
+    if (lastTopId !== top.id) {
+      $("aArrow").innerHTML = `<path d="${ICONS.arrow}"/>`;
+      $("aTitle").textContent = T.label;
+      lastTopId = top.id;
+    }
+    $("aArrow").style.transform = `rotate(${deg}deg)`;
+    $("aWhere").innerHTML = `${sectorOf(deg)} · ${clockOf(deg)} o'clock <span>· ${Math.round(top.d)} m · ${trendTxt(top)}</span>`;
+    $("aHint").textContent = T.hint(top);
+  }
+  const others = list.slice(1, 2).map(ev => `<span class="mini lvl-${TYPES[ev.type].level}">${svgIcon(ev.type)}${TYPES[ev.type].label} · ${clockOf(bearing(ev))} o'clock</span>`);
+  const car = S.car.map(c => `<span class="mini veh">${svgIcon(CAR_TYPES[c.key].icon)}<b>${CAR_TYPES[c.key].label}</b></span>`);
+  const html = others.concat(car).join("");
+  if (html !== lastAlso) { $("aAlso").innerHTML = html; lastAlso = html; }
+}
+
+/* ---------- Scene: a train on the right, then an ambulance from behind ---------- */
+function playScene() {
+  S.events = [];
+  spawn("train", { x: RAIL_X, y: 70, vx: 0, vy: -3, life: 12 });
+  spawn("people", { x: -7, y: 14, vx: 0, vy: 0, world: true, life: 3.5 }).age = -2.5;  // appears a moment later
+  S.sirenIn = 13;   // the ambulance follows once the train is gone
+  S.nextScene = 50;
+}
+
+/* ---------- Demo menu ---------- */
+$("triggers").innerHTML = Object.entries(TYPES).map(([k, T]) =>
+  `<button type="button" data-spawn="${k}"><span class="lvl-${T.level}">${svgIcon(k)}</span>${T.label}</button>`).join("") +
+  `<button type="button" data-scene="1" style="grid-column:1/-1;justify-content:center">Replay scene</button>`;
+$("triggers").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.scene) { playScene(); renderAlert(); return; }
+  if (b.dataset.spawn === "siren" || b.dataset.spawn === "train") S.events = S.events.filter(ev => TYPES[ev.type].level !== "critical");
+  spawn(b.dataset.spawn); renderAlert();
+});
+$("demoBtn").addEventListener("click", () => {
+  const open = $("demo").hidden; $("demo").hidden = !open; $("demoBtn").setAttribute("aria-expanded", String(open));
+});
+
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", readTokens);
+new MutationObserver(readTokens).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+readTokens();
+playScene();
+for (const ev of S.events) if (ev.age === 0) ev.age = 0.5;
+update(0.016); renderAlert(); drawMapView(); drawHalo();
+
+let last = performance.now(), uiAcc = 0, tokAcc = 0;
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  S.t += dt; update(dt);
+  S.nextScene -= dt;
+  if (S.nextScene <= 0) playScene();
+  if (S.sirenIn > 0 && (S.sirenIn -= dt) <= 0) spawn("siren", { x: -2.2, y: -55, vx: 0, vy: 8, life: 40 });
+  drawMapView(); drawHalo();
+  uiAcc += dt; tokAcc += dt;
+  if (uiAcc > 0.2) { uiAcc = 0; renderAlert(); }
+  if (tokAcc > 2) { tokAcc = 0; readTokens(); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+document.fonts?.ready.then(() => { for (const k in FONTS) delete FONTS[k]; });
+})();
+</script>

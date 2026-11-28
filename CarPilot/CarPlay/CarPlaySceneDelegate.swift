@@ -74,7 +74,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func showTestSounds() {
         let items: [CPListItem] = SoundKind.allCases.map { kind in
             let item = CPListItem(text: kind.label, detailText: kind.urgency == .critical ? "Critical" : "Warning",
-                                  image: Self.symbol(kind.symbol, color: Palette.color(for: kind.urgency)))
+                                  image: Self.symbol(kind.symbol, color: Palette.color(for: kind)))
             item.handler = { [weak self] _, done in
                 self?.engine.trigger(kind)
                 done()

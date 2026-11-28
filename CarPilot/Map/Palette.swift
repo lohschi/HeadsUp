@@ -27,6 +27,30 @@ enum Palette {
     static let bubble = dyn(0x1B232A, 0xFFFFFF)
 
     static func color(for urgency: Urgency) -> UIColor { urgency == .critical ? crit : warn }
+
+    // MARK: Sound colours by severity
+    // Vibrant, so they read at a glance: red is the most serious, then orange, then yellow. Sirens alternate red and
+    // blue. Violet is for sounds from your own car. Daylight variants are a little deeper so they hold up on a light map.
+    static let danger = dyn(0xFF3B30, 0xE5201A)
+    static let sirenBlue = dyn(0x2F7BFF, 0x1B5FE6)
+    static let warning = dyn(0xFF8A00, 0xEA6A00)
+    static let notice = dyn(0xFFD60A, 0xD9A800)
+    static let cabin = dyn(0xBF5AF2, 0x9B3BD6)
+
+    static func color(for kind: SoundKind) -> UIColor {
+        if kind.isInCabin { return cabin }
+        switch kind {
+        case .siren, .screech, .train: return danger
+        case .horn, .shout: return warning
+        default: return notice  // reversing vehicle, bicycle bell, people
+        }
+    }
+
+    /// Icon and text colour on top of `color(for:)`: dark on orange and yellow, white on red, blue and violet.
+    static func ink(for kind: SoundKind) -> UIColor {
+        let c = color(for: kind)
+        return c === warning || c === notice ? UIColor(hex: 0x111111) : .white
+    }
     /// Text and icon colour on top of `color(for:)`.
     static func ink(for urgency: Urgency) -> UIColor { urgency == .critical ? .white : UIColor(hex: 0x111111) }
 }

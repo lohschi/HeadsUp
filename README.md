@@ -10,6 +10,7 @@ A CarPlay app for deaf and hard-of-hearing drivers. It listens for important sou
 - The louder the sound, the bigger its bubble. An arrow in each bubble shows its direction from the driver's seat.
 - The most urgent sound becomes a large alert: what it is, where it is (clock position), whether it is getting closer, and what to do. On CarPlay this is a navigation alert banner; critical sounds stay until they are gone.
 - The screen edge facing a sound glows. Critical sounds pulse at 1.5 Hz, below the 3 Hz photosensitivity limit, and all motion stops when Reduce Motion is on.
+- For older drivers and anyone who wants a calmer screen: text follows the system text size up to the largest accessibility sizes, and the menu has **Larger bubbles** and **High contrast**. A short first-run intro explains the app in plain language.
 
 `index.html` is the original browser prototype. It runs in any browser, with simulated sounds, a presenter mode for demos, and a live mode that uses three phones as microphones (see [Browser prototype](#browser-prototype) below).
 
@@ -33,6 +34,8 @@ A CarPlay app for deaf and hard-of-hearing drivers. It listens for important sou
 | `CarPilot/Map` | The map (MapKit, tilted camera following the car) and the sound overlay drawing |
 | `CarPilot/CarPlay` | CarPlay scene: map template, navigation alerts, test list |
 | `CarPilot/Phone` | iPhone screen (SwiftUI) |
+| `Tools/accuracy` | Measures the classifier's detection rate and false alarms on labelled clips |
+| `Pitch` | Pitch script, demo script, jury Q&A, Devpost text, screenshots |
 
 ### Run it
 

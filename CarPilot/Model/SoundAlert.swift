@@ -36,7 +36,7 @@ struct SoundAlert: Equatable {
         var detail: [String] = []
         if let d = ev.distance { detail.append("\(Int(d.rounded())) m") } else { detail.append(ev.loudnessWord) }
         detail.append(ev.trend.text(live: ev.isLive))
-        if ev.isLive && ev.bearing != nil { detail.append("direction approx.") }
+        if ev.isLive && ev.bearing != nil && !ev.directionSolid { detail.append("direction approx.") }
         detailLine = detail.joined(separator: " · ")
 
         hint = ev.kind.hint(ev.trend)

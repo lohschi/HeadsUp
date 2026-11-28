@@ -25,6 +25,8 @@ struct SoundEvent: Identifiable {
     /// Smoothed change of distance per second. Negative means approaching.
     var trendValue: Double = 0
     var confidence: Double = 1
+    /// Live only: several phones clearly agree on the direction, so it isn't labelled as approximate.
+    var directionSolid = false
 
     // Bookkeeping for live sounds.
     var lastHeard: Double = 0

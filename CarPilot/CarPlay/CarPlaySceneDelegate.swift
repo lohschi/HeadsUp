@@ -151,8 +151,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         guard mode == .live, !toldAboutMicrophone, let interfaceController else { return }
         let message: String
         switch state {
-        case .needsPermission: message = "Allow microphone access on your iPhone so CarPilot can hear sounds around you."
-        case .denied: message = "Microphone access is off. Turn it on for CarPilot in Settings on your iPhone, or switch to Demo."
+        case .needsPermission: message = "Allow microphone access on your iPhone so HeadsUp can hear sounds around you."
+        case .denied: message = "Microphone access is off. Turn it on for HeadsUp in Settings on your iPhone, or switch to Demo."
         default: return
         }
         toldAboutMicrophone = true

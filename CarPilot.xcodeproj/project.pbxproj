@@ -196,7 +196,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = CarPilot/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = CarPilot;
+				INFOPLIST_KEY_CFBundleDisplayName = HeadsUp;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -224,7 +224,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = CarPilot/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = CarPilot;
+				INFOPLIST_KEY_CFBundleDisplayName = HeadsUp;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

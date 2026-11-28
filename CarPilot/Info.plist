@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>CarPilot listens for sirens, horns and other important sounds around the car and shows them on screen. Audio is analysed on your iPhone and never recorded or sent anywhere.</string>
+	<string>HeadsUp listens for sirens, horns and other important sounds around the car and shows them on screen. Audio is analysed on your iPhone and never recorded or sent anywhere.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>CarPilot uses your location to show the map around the car, so sounds appear where they come from.</string>
+	<string>HeadsUp uses your location to show the map around the car, so sounds appear where they come from.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

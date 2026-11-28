@@ -31,7 +31,7 @@ private struct MapCard: View {
             SoundMapRepresentable(engine: engine)
             HStack(alignment: .top) {
                 HStack(spacing: 8) {
-                    (Text("Car") + Text("Pilot").foregroundColor(Color(Palette.accent)))
+                    (Text("Heads") + Text("Up").foregroundColor(Color(Palette.accent)))
                         .font(.system(size: 17, weight: .bold)).fontWidth(.condensed)
                         .textCase(.uppercase)
                         .kerning(1)

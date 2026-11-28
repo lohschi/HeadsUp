@@ -4,12 +4,13 @@
 
 Code name in the repo: CarPilot (folders, target, bundle id and Swift types keep that name).
 
-A CarPlay app for deaf and hard-of-hearing drivers. It listens for important sounds around the car and shows them on a navigation-style map, on the CarPlay screen and on the iPhone:
+A CarPlay app for deaf and hard-of-hearing drivers, and for older drivers with age-related hearing loss. It listens for important sounds around the car and shows them on a navigation-style map, on the CarPlay screen and on the iPhone:
 
 - Sirens, train horns, screeching tyres, car horns, reversing vehicles, bicycle bells, shouts and crowds pop up as bubbles on the map.
 - The louder the sound, the bigger its bubble. An arrow in each bubble shows its direction from the driver's seat.
 - The most urgent sound becomes a large alert: what it is, where it is (clock position), whether it is getting closer, and what to do. On CarPlay this is a navigation alert banner; critical sounds stay until they are gone.
 - The screen edge facing a sound glows. Critical sounds pulse at 1.5 Hz, below the 3 Hz photosensitivity limit, and all motion stops when Reduce Motion is on.
+- For older drivers and anyone who wants a calmer screen: text follows the system text size up to the largest accessibility sizes, and the menu has **Larger bubbles** and **High contrast**. A short first-run intro explains the app in plain language.
 
 `index.html` is the original browser prototype. It runs in any browser, with simulated sounds, a presenter mode for demos, and a live mode that uses three phones as microphones (see [Browser prototype](#browser-prototype) below).
 
@@ -33,16 +34,54 @@ A CarPlay app for deaf and hard-of-hearing drivers. It listens for important sou
 | `CarPilot/Map` | The map (MapKit, tilted camera following the car) and the sound overlay drawing |
 | `CarPilot/CarPlay` | CarPlay scene: map template, navigation alerts, test list |
 | `CarPilot/Phone` | iPhone screen (SwiftUI) |
+| `Tools/accuracy` | Measures the classifier's detection rate and false alarms on labelled clips |
+| `Pitch` | Pitch script, demo script, jury Q&A, Devpost text, screenshots |
 
 ### Run it
 
-1. Open `CarPilot.xcodeproj` in Xcode 26 or later (iOS 17+ deployment target). The iOS platform must be installed (Xcode > Settings > Components).
-2. Run on an iPhone simulator. To see CarPlay: in the Simulator menu choose **I/O > External Displays > CarPlay**.
-3. In the simulator, use **Features > Location > Freeway Drive** to make the map follow a moving car.
+**From Xcode (Xcode 26 or 27):**
 
-### Known simulator bug (iOS 26.5)
+1. Open `CarPilot.xcodeproj`. The iOS simulator platform must be installed (Xcode > Settings > Components).
+2. Pick an iPhone simulator as the run destination (not "Any iOS Device") and press **Run**.
+3. Allow the microphone and location prompts on the simulated iPhone.
+4. **Features > Location > Freeway Drive** (or City Run) makes the map follow a moving car.
+5. CarPlay: in the Simulator app choose **I/O > External Displays > CarPlay**, then tap **HeadsUp** on the CarPlay home screen. Read the next section first: on the current runtimes this does not work.
 
-In the iOS 26.5 simulator, Apple's CarPlay host process (`CarPlayTemplateUIHost`) crashes as soon as any app shows a navigation map template: `-[CPSTemplateInstance vehicleSupportsDestinationSharing]: unrecognized selector`. CarPilot appears on the CarPlay home screen, but opening it drops back to the home screen. An empty `CPMapTemplate` crashes the same way, so this is not caused by CarPilot. Test the CarPlay screen on an older simulator runtime (for example iOS 18) or in a real car.
+**From the terminal:**
+
+```bash
+xcrun simctl list runtimes                       # which iOS simulators are installed
+UDID=$(xcrun simctl create "HeadsUp iPhone" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+xcrun simctl boot $UDID && open -a Simulator
+xcodebuild -project CarPilot.xcodeproj -scheme CarPilot -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/dd build
+xcrun simctl install $UDID build/dd/Build/Products/Debug-iphonesimulator/CarPilot.app
+xcrun simctl privacy $UDID grant microphone de.hackatum.carpilot
+xcrun simctl privacy $UDID grant location de.hackatum.carpilot
+xcrun simctl launch $UDID de.hackatum.carpilot
+```
+
+The iPhone app works on every runtime we tried (iOS 26.4, 27.0, 27.2), portrait and landscape, light and dark.
+
+### CarPlay in the simulator: what works where
+
+Tested on a Mac with Xcode 27.2 (November 2026) and on a Mac with Xcode 26.6:
+
+| Simulator runtime | CarPlay window opens | HeadsUp on the CarPlay home screen | Opening HeadsUp |
+| --- | --- | --- | --- |
+| iOS 26.4 (Xcode 27.2) | yes | yes | Apple's CarPlay host crashes, back to the home screen |
+| iOS 26.5 (Xcode 26.6) | yes | yes | same crash |
+| iOS 27.0 beta and 27.2 (Xcode 27.2) | no: the device starts a CarPlay session, but Simulator never shows the window | – | – |
+| iOS 18.x | not tested: Xcode 27.2 no longer offers iOS 18 simulators for download | | |
+
+**The iOS 26 crash** is in Apple's code, not ours. The CarPlay host process (`CarPlayTemplateUIHost`) throws `-[CPSTemplateInstance vehicleSupportsDestinationSharing]: unrecognized selector` from `-[CPSMapTemplateViewController _updateShareButtonVisibility]`, called from that view controller's `viewDidLoad`. It happens before any of the app's template settings are read, and an empty `CPMapTemplate` crashes the same way, so there is no code-level workaround for a navigation app. Crash reports: `~/Library/Logs/DiagnosticReports/CarPlayTemplateUIHost-*.ips`. Check with:
+
+```bash
+xcrun simctl spawn booted log show --last 5m --style compact --predicate 'eventMessage CONTAINS "unrecognized selector"'
+```
+
+**What we checked on our side:** the CarPlay entitlement ends up in the simulator build (`CarPilot.app-Simulated.xcent` contains `com.apple.developer.carplay-maps`), the scene manifest points at `CarPlaySceneDelegate`, and HeadsUp appears on the CarPlay home screen. The app itself does not crash.
+
+**For the demo:** use the iPhone app in landscape. It shows the same map, bubbles, edge glow and big alert side by side. CarPlay can be shown on an older Xcode with an iOS 18 simulator, or in a car once Apple grants the CarPlay entitlement.
 
 ### CarPlay entitlement
 

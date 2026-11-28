@@ -2,19 +2,18 @@ import CarPlay
 import Combine
 import UIKit
 
-/// The CarPlay screen: the sound map as the base view of a map template, the most urgent sound as a CarPlay
-/// navigation alert, and buttons to switch between the live microphone and the demo drive.
+/// The CarPlay screen: the sound map as the base view of a map template, and buttons to switch between the live
+/// microphone and the demo drive.
+///
+/// There are deliberately no pop-up alerts for sounds. While driving, the map has to show at a glance where a sound
+/// is: the bubble sits where the sound comes from and the screen edge facing it glows. A banner to read and tap away
+/// would take the driver's eyes off the road for longer and covers part of the map.
 final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     private var interfaceController: CPInterfaceController?
     private var window: CPWindow?
     private var mapTemplate: CPMapTemplate?
     private var cancellables: Set<AnyCancellable> = []
 
-    private var shownAlert: CPNavigationAlert?
-    private var shownEventID: Int?
-    private var shownTitle: String?
-    /// Sounds the driver tapped "OK" on, so they don't pop up again.
-    private var acknowledged: Set<Int> = []
     private var toldAboutMicrophone = false
 
     private let engine = SoundEngine.shared
@@ -27,21 +26,16 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         self.window = window
         window.rootViewController = CarMapViewController(engine: engine)
 
-        // Note: the iOS 26.5 simulator's CarPlay host crashes on every CPMapTemplate
-        // ("-[CPSTemplateInstance vehicleSupportsDestinationSharing]: unrecognized selector"), so test CarPlay
-        // on an older simulator runtime or a real car. See README.
+        // Note: the iOS 26.4/26.5 simulators' CarPlay host crashes on every CPMapTemplate
+        // ("-[CPSTemplateInstance vehicleSupportsDestinationSharing]: unrecognized selector"), and the iOS 27
+        // simulators never show the CarPlay window. Test CarPlay on an iOS 18 simulator or a real car. See README.
         let template = CPMapTemplate()
-        template.mapDelegate = self
         template.automaticallyHidesNavigationBar = false
         mapTemplate = template
         refreshButtons()
         interfaceController.setRootTemplate(template, animated: false, completion: nil)
 
         engine.start()
-        engine.$alert
-            .receive(on: RunLoop.main)
-            .sink { [weak self] in self?.show($0) }
-            .store(in: &cancellables)
         engine.$mode.combineLatest(engine.$listenerState)
             .receive(on: RunLoop.main)
             .sink { [weak self] mode, state in
@@ -54,8 +48,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     func templateApplicationScene(_ scene: CPTemplateApplicationScene, didDisconnectInterfaceController interfaceController: CPInterfaceController,
                                   from window: CPWindow) {
         cancellables.removeAll()
-        shownAlert = nil
-        shownEventID = nil
         mapTemplate = nil
         self.interfaceController = nil
         self.window = nil
@@ -101,52 +93,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         interfaceController?.pushTemplate(list, animated: true, completion: nil)
     }
 
-    // MARK: Alerts
+    // MARK: Setup messages
 
-    /// Shows the most urgent sound as a navigation alert and keeps its direction up to date.
-    private func show(_ alert: SoundAlert?) {
-        guard let mapTemplate else { return }
-        guard let alert else {
-            if shownAlert != nil { mapTemplate.dismissNavigationAlert(animated: true) { _ in } }
-            return
-        }
-        let titles = alert.titleVariants
-        let subtitles = ["\(alert.detailLine). \(alert.hint)", alert.hint]
-
-        if let current = shownAlert, shownEventID == alert.eventID {
-            if titles.first != shownTitle {
-                current.updateTitleVariants(titles, subtitleVariants: subtitles)
-                shownTitle = titles.first
-            }
-            return
-        }
-        guard !acknowledged.contains(alert.eventID) else { return }
-
-        let eventID = alert.eventID
-        let ok = CPAlertAction(title: "OK", style: .default) { [weak self] _ in
-            self?.acknowledged.insert(eventID)
-            self?.mapTemplate?.dismissNavigationAlert(animated: true) { _ in }
-        }
-        let next = CPNavigationAlert(titleVariants: titles, subtitleVariants: subtitles,
-                                     image: Self.symbol(alert.kind.symbol, color: Palette.color(for: alert.urgency), size: 40),
-                                     primaryAction: ok, secondaryAction: nil,
-                                     // Critical sounds stay until they are gone; warnings fade on their own.
-                                     duration: alert.urgency == .critical ? 0 : 8)
-        let present = { [weak self] in
-            guard let self, let mapTemplate = self.mapTemplate else { return }
-            mapTemplate.present(navigationAlert: next, animated: true)
-            self.shownAlert = next
-            self.shownEventID = eventID
-            self.shownTitle = titles.first
-        }
-        if shownAlert != nil {
-            mapTemplate.dismissNavigationAlert(animated: false) { _ in DispatchQueue.main.async(execute: present) }
-        } else {
-            present()
-        }
-    }
-
-    /// The microphone prompt can only be answered on the iPhone.
+    /// The microphone prompt can only be answered on the iPhone. This one-time message is the only pop-up left: without
+    /// it, CarPlay would just stay silent.
     private func explainMicrophone(mode: SoundEngine.Mode, state: SoundEngine.ListenerState) {
         guard mode == .live, !toldAboutMicrophone, let interfaceController else { return }
         let message: String
@@ -166,17 +116,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let config = UIImage.SymbolConfiguration(pointSize: size, weight: .bold)
         return (UIImage(systemName: name, withConfiguration: config) ?? UIImage(systemName: "waveform", withConfiguration: config))?
             .withTintColor(color, renderingMode: .alwaysOriginal)
-    }
-}
-
-extension CarPlaySceneDelegate: CPMapTemplateDelegate {
-    func mapTemplate(_ mapTemplate: CPMapTemplate, didDismiss navigationAlert: CPNavigationAlert, dismissalContext: CPNavigationAlert.DismissalContext) {
-        guard navigationAlert === shownAlert else { return }
-        // A warning that faded out should not come straight back for the same sound.
-        if dismissalContext == .timeout, let id = shownEventID { acknowledged.insert(id) }
-        shownAlert = nil
-        shownEventID = nil
-        shownTitle = nil
     }
 }
 

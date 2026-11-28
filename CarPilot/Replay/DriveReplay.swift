@@ -21,8 +21,19 @@ struct DriveReplay: Decodable {
         var soundKind: SoundKind? { SoundKind(rawValue: kind) }
     }
 
+    /// The recorded sound for the parts that play at normal speed, cut into one file.
+    /// Each segment maps replay time [start, end) to `offset` seconds into that file.
+    struct Audio: Decodable {
+        struct Segment: Decodable { let start: Double; let end: Double; let offset: Double }
+        let file: String
+        let segments: [Segment]
+    }
+
     let title: String
+    let audio: Audio?
     let duration: Double
+    /// Where the replay starts (and loops back to), seconds after the start clap.
+    let startAt: Double?
     /// When the car left and arrived; the position in between is estimated at constant speed.
     let moveStart: Double
     let moveEnd: Double
@@ -64,6 +75,12 @@ struct DriveReplay: Decodable {
         events.enumerated().filter { t >= $0.element.start && t < $0.element.end }.map { ($0.offset, $0.element) }
     }
 
+    /// Where in the sound file replay time t is, or nil when that moment wasn't kept.
+    func audioOffset(at t: Double) -> Double? {
+        guard let s = audio?.segments.first(where: { t >= $0.start && t < $0.end }) else { return nil }
+        return s.offset + (t - s.start)
+    }
+
     /// Plays in real time around sounds and fast through quiet stretches.
     func speed(at t: Double) -> Double {
         let soon = events.contains { $0.end > t - 1 && $0.start < t + 3 }
@@ -87,14 +104,17 @@ struct ReplayPlayer {
     let replay: DriveReplay
     private(set) var time: Double = 0
 
-    init(replay: DriveReplay) { self.replay = replay }
+    init(replay: DriveReplay) {
+        self.replay = replay
+        time = replay.startAt ?? 0
+    }
 
-    mutating func restart() { time = 0 }
+    mutating func restart() { time = replay.startAt ?? 0 }
 
     /// Advances by dt of wall-clock time; loops at the end.
     mutating func advance(_ dt: Double) {
         time += dt * replay.speed(at: time)
-        if time > replay.duration + 3 { time = 0 }
+        if time > replay.duration + 3 { time = replay.startAt ?? 0 }
     }
 
     var isFastForwarding: Bool { replay.speed(at: time) > 1 }

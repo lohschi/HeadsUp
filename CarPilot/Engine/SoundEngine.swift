@@ -49,6 +49,10 @@ final class SoundEngine: ObservableObject {
     /// Recorded drive: seconds into the recording (updated twice a second), and whether it is skipping a quiet stretch.
     @Published private(set) var replayClock: Double = 0
     @Published private(set) var replayFastForward = false
+    /// Recorded drive: play the real recording (left = driver-side phone, right = front-right phone).
+    @Published var replaySound: Bool {
+        didSet { UserDefaults.standard.set(replaySound, forKey: "replaySound") }
+    }
 
     /// All current sounds. Read by the map views every frame.
     private(set) var events: [SoundEvent] = []
@@ -72,6 +76,7 @@ final class SoundEngine: ObservableObject {
     /// Replay event index → SoundEvent id, so each recorded sound keeps one bubble.
     private var replayIDs: [Int: Int] = [:]
     private var replayLocationClock = 0.0
+    private var replayAudio: AVAudioPlayer?
 
     private init() {
         #if targetEnvironment(simulator)
@@ -81,6 +86,7 @@ final class SoundEngine: ObservableObject {
         #endif
         mode = UserDefaults.standard.string(forKey: "mode").flatMap(Mode.init(rawValue:)) ?? fallback
         estimateDirection = UserDefaults.standard.object(forKey: "estimateDirection") as? Bool ?? true
+        replaySound = UserDefaults.standard.object(forKey: "replaySound") as? Bool ?? true
 
         listener.onReading = { [weak self] in self?.handleReading($0) }
         ears.onFused = { [weak self] in self?.ingestFused($0) }
@@ -120,6 +126,7 @@ final class SoundEngine: ObservableObject {
             return
         }
         if mode != .replay && location.isSimulating { location.simulate(nil) }
+        if mode != .replay { replayAudio?.stop(); replayAudio = nil }
         switch mode {
         case .live:
             events.removeAll { !$0.isLive }
@@ -235,6 +242,8 @@ final class SoundEngine: ObservableObject {
             replayFastForward = player.isFastForwarding
         }
 
+        syncReplayAudio(player: player)
+
         for (index, e) in player.replay.active(at: t) {
             guard let kind = e.soundKind else { continue }
             let remaining = e.end - t
@@ -254,6 +263,25 @@ final class SoundEngine: ObservableObject {
             events.append(ev)
         }
         // Live-style events age in tick(); replay events are live events, so nothing else to do here.
+    }
+
+    /// Keeps the recorded sound in step with the replay: plays at normal speed, silent while fast-forwarding.
+    private func syncReplayAudio(player: ReplayPlayer) {
+        guard replaySound, !player.isFastForwarding, let offset = player.replay.audioOffset(at: player.time) else {
+            if replayAudio?.isPlaying == true { replayAudio?.pause() }
+            return
+        }
+        if replayAudio == nil, let file = player.replay.audio?.file,
+           let url = Bundle.main.url(forResource: file, withExtension: "m4a") {
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try? session.setActive(true)
+            replayAudio = try? AVAudioPlayer(contentsOf: url)
+            replayAudio?.prepareToPlay()
+        }
+        guard let audio = replayAudio else { return }
+        if abs(audio.currentTime - offset) > 0.25 { audio.currentTime = offset }
+        if !audio.isPlaying { audio.play() }
     }
 
     private func trimEvents() {
@@ -338,9 +366,10 @@ final class SoundEngine: ObservableObject {
 
     // MARK: Alert
 
-    /// Picks the sound to show in the big alert. Behind the car only an approaching siren counts.
+    /// Picks the sound to show in the big alert. Behind the car only an approaching siren or a horn (someone honking
+    /// at you) counts.
     private func updateAlert() {
-        var list = events.filter { $0.isVisible && $0.age >= 0 && (!$0.isBehind || ($0.kind == .siren && $0.trend == .approaching)) }
+        var list = events.filter { $0.isVisible && $0.age >= 0 && (!$0.isBehind || ($0.kind == .siren && $0.trend == .approaching) || $0.kind == .horn) }
             .sorted { a, b in a.kind.urgency != b.kind.urgency ? a.kind.urgency > b.kind.urgency : a.prominence > b.prominence }
 
         // Keep the current alert unless something more urgent or clearly louder (4 dB) shows up.

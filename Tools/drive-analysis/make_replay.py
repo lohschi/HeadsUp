@@ -36,10 +36,15 @@ for m in merged:
         m["bearing"] = round((math.degrees(math.atan2(x, y)) + 360) % 360)
     m["strength"] = round(sum(s for _, s in bs) / len(bs), 2)
     m["start"] = round(m["start"], 1); m["end"] = round(m["end"], 1); m["prominence"] = round(m["prominence"], 1)
+# The horn when leaving Enhuberstraße (1:10.8): a short, very tonal burst the front-right phone's classifier called
+# "air horn" (0.82); it was hidden among the reversing beeps. Direction from loudness, 300–3000 Hz (find_horn.py).
+merged.append({"kind": "horn", "start": 70.6, "end": 71.8, "bearing": 161, "prominence": 18.0, "strength": 0.27})
+merged.sort(key=lambda m: m["start"])
 replay = {
     "title": "Enhuberstraße → Garching Forschungszentrum",
     "note": "Recorded with three iPhones (front left, front right, back row middle). Sounds and directions are from the recordings; the position on the route is estimated (constant speed between leaving and arriving).",
     "duration": 1447.0,          # start clap to end clap
+    "startAt": 64.0,             # the replay starts here: ~5 s of the truck's beeps, then the horn as we leave
     "moveStart": 80.0,           # leaving the parking spot (1:20)
     "moveEnd": 1430.0,           # arriving (23:50)
     "route": route["coords"],

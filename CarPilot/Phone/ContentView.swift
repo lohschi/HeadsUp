@@ -115,6 +115,9 @@ private struct ControlsMenu: View {
                 ForEach(SoundEngine.Mode.allCases) { Text($0.title).tag($0) }
             }
             Toggle("Guess direction with iPhone mics", isOn: $engine.estimateDirection)
+            if engine.mode == .replay {
+                Toggle("Play recorded sound", isOn: $engine.replaySound)
+            }
             EarsMenuItems()  // phones as ears
             Section("Display") {
                 Toggle("Larger bubbles", isOn: $largerBubbles)

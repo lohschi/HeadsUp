@@ -18,7 +18,9 @@ Run from a working folder that has `audio/fl.wav`, `audio/fr.wav`, `audio/rear.w
 | 8 | `tdoa.py` | experiment: direction from arrival-time differences (did not give consistent results) |
 | 9 | `chart.py` | overview chart → `drive_overview.png` |
 | 10 | `route.swift` | driving route from Apple Maps (`./route "from" "via" "to" > route.json`) |
-| 11 | `make_replay.py` | builds `drive-replay.json` from the events and the route |
+| 11 | `find_horn.py` | looks for short, tonal, loud bursts (horns the classifier missed) |
+| 12 | `make_replay.py` | builds `drive-replay.json` from the events and the route |
+| 13 | `make_audio.py` | stereo mix of the phones (left = driver side, right = front right) cut to the parts the replay plays at normal speed → `drive-replay-sound.m4a` |
 
 ## What we learned from the first drive (Enhuberstraße → Garching)
 

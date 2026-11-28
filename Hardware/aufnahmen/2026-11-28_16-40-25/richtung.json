@@ -1,0 +1,62 @@
+{
+  "abgleich": [
+    0.893,
+    0.858,
+    1.399
+  ],
+  "ruhepegel": [
+    4.12,
+    4.77,
+    4.61
+  ],
+  "stuecke": [
+    {
+      "von_s": 33.99,
+      "bis_s": 35.59,
+      "pegel": [
+        25.55,
+        21.1,
+        22.35
+      ],
+      "winkel_grad": 26.1,
+      "richtung": "vorne rechts",
+      "kontrast": 0.194
+    },
+    {
+      "von_s": 36.29,
+      "bis_s": 36.79,
+      "pegel": [
+        13.85,
+        19.18,
+        18.72
+      ],
+      "winkel_grad": 187.8,
+      "richtung": "hinten",
+      "kontrast": 0.309
+    },
+    {
+      "von_s": 38.89,
+      "bis_s": 40.19,
+      "pegel": [
+        14.25,
+        19.84,
+        16.73
+      ],
+      "winkel_grad": 229.2,
+      "richtung": "hinten links",
+      "kontrast": 0.33
+    },
+    {
+      "von_s": 56.18,
+      "bis_s": 56.68,
+      "pegel": [
+        14.49,
+        14.17,
+        33.17
+      ],
+      "winkel_grad": 107.8,
+      "richtung": "rechts",
+      "kontrast": 0.922
+    }
+  ]
+}

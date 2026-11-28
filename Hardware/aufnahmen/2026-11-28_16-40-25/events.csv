@@ -1,0 +1,168 @@
+nr;zeit_s;uhrzeit;peak_S1;peak_S2;peak_S3;zuerst;dt2_us;dt3_us;winkel_grad;richtung;u_len;gueltig;grund
+1;0.007;16:40:25.007;1;9;45;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+2;0.3636;16:40:25.363;52;0;0;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+3;0.7147;16:40:25.714;14;0;54;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+4;1.0666;16:40:26.066;52;0;5;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+5;1.4291;16:40:26.429;0;4;87;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+6;1.7945;16:40:26.794;57;83;0;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+7;2.1671;16:40:27.167;0;0;87;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+8;2.5524;16:40:27.552;23;54;56;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+9;2.9466;16:40:27.946;10;70;86;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+10;3.2982;16:40:28.298;17;105;28;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+11;3.6765;16:40:28.676;47;10;68;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+12;4.0308;16:40:29.030;62;0;0;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+13;4.3824;16:40:29.382;47;57;0;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+14;4.737;16:40:29.737;60;0;68;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+15;5.0996;16:40:30.099;100;44;110;S3;-1861.7;-7224.3;149.5;hinten rechts;6.394;nein;unplausibel (Echo/Stoerung)
+16;5.4766;16:40:30.476;101;85;41;S2;-6816.6;-6384.7;181.9;hinten;8.004;nein;unplausibel (Echo/Stoerung)
+17;5.8513;16:40:30.851;25;13;115;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+18;6.2316;16:40:31.231;0;12;115;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+19;6.5819;16:40:31.581;70;27;4;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+20;6.9495;16:40:31.949;0;45;27;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+21;7.3431;16:40:32.343;66;60;5;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+22;7.7002;16:40:32.700;92;21;49;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+23;8.08;16:40:33.080;43;50;31;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+24;8.4374;16:40:33.437;9;52;0;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+25;8.8465;16:40:33.846;0;118;8;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+26;9.2094;16:40:34.209;152;44;23;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+27;9.5728;16:40:34.572;85;93;4;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+28;9.9296;16:40:34.929;51;0;20;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+29;10.3103;16:40:35.310;59;2;13;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+30;10.6811;16:40:35.681;44;5;33;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+31;11.0329;16:40:36.032;20;72;25;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+32;11.389;16:40:36.389;35;47;21;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+33;11.7413;16:40:36.741;10;68;25;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+34;12.1069;16:40:37.106;72;122;0;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+35;12.4624;16:40:37.462;10;96;0;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+36;12.8144;16:40:37.814;58;11;9;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+37;13.1835;16:40:38.183;160;31;175;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+38;13.5337;16:40:38.533;16;125;21;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+39;13.8934;16:40:38.893;83;17;56;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+40;14.2446;16:40:39.244;0;7;41;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+41;14.6066;16:40:39.606;85;0;3;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+42;14.982;16:40:39.982;19;55;69;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+43;15.3491;16:40:40.349;85;175;12;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+44;15.7187;16:40:40.718;36;24;77;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+45;16.0711;16:40:41.071;29;30;68;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+46;16.4993;16:40:41.499;7;0;47;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+47;16.8773;16:40:41.877;6;95;85;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+48;17.2675;16:40:42.267;0;0;71;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+49;17.6341;16:40:42.634;43;50;24;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+50;17.9946;16:40:42.994;44;31;0;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+51;18.3957;16:40:43.395;0;17;56;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+52;18.7537;16:40:43.753;1;68;24;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+53;19.1157;16:40:44.115;52;10;0;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+54;19.4809;16:40:44.480;88;101;77;S1;4974.5;115.9;43.7;vorne rechts;4.264;nein;unplausibel (Echo/Stoerung)
+55;19.8347;16:40:44.834;0;25;52;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+56;20.247;16:40:45.247;0;0;163;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+57;20.6071;16:40:45.607;47;40;1;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+58;20.9583;16:40:45.958;31;7;43;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+59;21.3097;16:40:46.309;99;72;4;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+60;21.6705;16:40:46.670;0;42;103;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+61;22.044;16:40:47.044;33;21;56;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+62;22.406;16:40:47.406;1;85;3;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+63;22.764;16:40:47.764;0;47;6;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+64;23.1171;16:40:48.117;63;12;63;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+65;23.4689;16:40:48.468;27;54;28;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+66;23.8197;16:40:48.819;56;108;40;S3;6371.2;-161.9;46.5;vorne rechts;5.462;nein;unplausibel (Echo/Stoerung)
+67;24.1708;16:40:49.170;0;0;41;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+68;24.5235;16:40:49.523;0;68;0;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+69;24.892;16:40:49.892;116;8;9;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+70;25.2514;16:40:50.251;41;36;71;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+71;25.6149;16:40:50.614;134;8;28;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+72;25.9674;16:40:50.967;12;58;8;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+73;26.3342;16:40:51.334;0;0;76;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+74;26.6927;16:40:51.692;62;31;29;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+75;27.047;16:40:52.047;0;0;143;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+76;27.397;16:40:52.397;17;2;47;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+77;27.7478;16:40:52.747;88;151;18;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+78;28.101;16:40:53.101;19;0;56;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+79;28.4654;16:40:53.465;57;164;0;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+80;28.8186;16:40:53.818;12;79;59;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+81;29.1866;16:40:54.186;0;62;0;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+82;29.5597;16:40:54.559;0;55;0;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+83;29.9135;16:40:54.913;41;9;58;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+84;30.2662;16:40:55.266;0;107;41;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+85;30.6266;16:40:55.626;0;90;99;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+86;30.9767;16:40:55.976;59;0;95;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+87;31.3296;16:40:56.329;0;0;47;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+88;31.7085;16:40:56.708;44;1;2;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+89;32.0765;16:40:57.076;103;52;56;S2;-283.0;5916.4;312.3;vorne links;5.076;nein;unplausibel (Echo/Stoerung)
+90;32.4442;16:40:57.444;69;16;83;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+91;32.7948;16:40:57.794;52;84;25;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+92;33.1454;16:40:58.145;85;82;60;S2;-538.8;-491.9;182.6;hinten;0.625;ja;
+93;33.502;16:40:58.502;124;89;35;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+94;33.8696;16:40:58.869;43;25;76;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+95;34.2195;16:40:59.219;95;117;107;S2;-481.0;825.2;284.8;links;0.819;ja;
+96;34.5697;16:40:59.569;91;59;43;S1;288.9;3437.6;319.8;vorne links;2.957;nein;unplausibel (Echo/Stoerung)
+97;34.9196;16:40:59.919;124;101;57;S1;165.2;110.4;11.3;vorne;0.17;nein;unplausibel (Echo/Stoerung)
+98;35.2695;16:41:00.269;111;103;93;S1;46.9;93.9;341.6;vorne;0.09;nein;unplausibel (Echo/Stoerung)
+99;35.6205;16:41:00.620;58;88;60;S3;-1179.5;-1539.5;172.5;hinten;1.662;nein;unplausibel (Echo/Stoerung)
+100;35.9776;16:41:00.977;17;71;41;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+101;36.3275;16:41:01.327;171;150;45;S2;-483.7;2706.0;304.9;vorne links;2.356;nein;unplausibel (Echo/Stoerung)
+102;36.6844;16:41:01.684;37;62;47;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+103;37.0436;16:41:02.043;45;34;57;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+104;37.4033;16:41:02.403;101;47;37;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+105;37.7546;16:41:02.754;55;61;30;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+106;38.1139;16:41:03.113;66;16;73;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+107;38.4822;16:41:03.482;29;126;18;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+108;38.834;16:41:03.834;23;105;71;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+109;39.185;16:41:04.185;55;100;29;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+110;39.5349;16:41:04.534;74;99;68;S1;192.7;1284.4;323.5;vorne links;1.113;ja;
+111;39.8848;16:41:04.884;59;99;63;S2;-324.3;-211.4;191.9;hinten;0.332;nein;unplausibel (Echo/Stoerung)
+112;40.2357;16:41:05.235;47;102;39;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+113;40.586;16:41:05.586;19;86;22;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+114;40.9383;16:41:05.938;33;45;12;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+115;41.2885;16:41:06.288;31;91;13;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+116;41.6416;16:41:06.641;81;51;30;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+117;41.9924;16:41:06.992;44;43;6;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+118;42.3437;16:41:07.343;48;26;1;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+119;42.6994;16:41:07.699;25;203;17;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+120;43.0492;16:41:08.049;88;35;89;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+121;43.3997;16:41:08.399;23;100;35;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+122;43.7578;16:41:08.757;46;29;29;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+123;44.1079;16:41:09.107;16;99;39;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+124;44.4599;16:41:09.459;43;91;25;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+125;44.8124;16:41:09.812;31;145;69;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+126;45.1701;16:41:10.170;67;187;44;S2;-2532.1;3789.2;281.2;links;3.906;nein;unplausibel (Echo/Stoerung)
+127;45.5231;16:41:10.523;24;185;18;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+128;45.8763;16:41:10.876;60;77;55;S1;8312.9;9602.7;355.9;vorne;10.885;nein;unplausibel (Echo/Stoerung)
+129;46.2276;16:41:11.227;11;55;39;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+130;46.5883;16:41:11.588;38;42;7;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+131;46.9753;16:41:11.975;26;20;60;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+132;47.3257;16:41:12.325;43;104;72;S2;-12118.3;-6621.2;196.3;hinten;11.835;nein;unplausibel (Echo/Stoerung)
+133;47.6986;16:41:12.698;91;35;69;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+134;48.0633;16:41:13.063;10;71;87;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+135;48.4255;16:41:13.425;39;57;99;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+136;48.7807;16:41:13.780;41;51;87;S3;-4721.3;-8210.6;164.9;hinten;8.117;nein;unplausibel (Echo/Stoerung)
+137;49.1371;16:41:14.137;10;93;27;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+138;49.497;16:41:14.497;59;140;0;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+139;49.8548;16:41:14.854;3;12;165;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+140;50.2251;16:41:15.225;25;63;4;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+141;50.5826;16:41:15.582;0;42;86;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+142;50.9363;16:41:15.936;0;106;3;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+143;51.2973;16:41:16.297;69;104;66;S2;-305.0;7837.2;312.8;vorne links;6.722;nein;unplausibel (Echo/Stoerung)
+144;51.6945;16:41:16.694;41;163;0;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+145;52.0488;16:41:17.048;48;41;5;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+146;52.4054;16:41:17.405;171;71;5;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+147;52.8005;16:41:17.800;0;9;69;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+148;53.1634;16:41:18.163;0;30;59;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+149;53.5137;16:41:18.513;75;35;22;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+150;53.8812;16:41:18.881;31;57;27;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+151;54.2335;16:41:19.233;70;28;59;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+152;54.5839;16:41:19.583;45;6;51;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+153;54.9381;16:41:19.938;23;2;57;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+154;55.2946;16:41:20.294;0;70;2;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+155;55.6836;16:41:20.683;17;26;92;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+156;56.0366;16:41:21.036;57;24;122;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+157;56.3923;16:41:21.392;45;107;82;S2;-508.5;1672.1;298.1;vorne links;1.498;ja;
+158;56.751;16:41:21.751;126;40;103;S1;3236.4;6604.7;341.1;vorne;6.303;nein;unplausibel (Echo/Stoerung)
+159;57.1136;16:41:22.113;7;83;24;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+160;57.4647;16:41:22.464;135;43;179;S3;-5205.2;-8705.6;165.9;hinten;8.693;nein;unplausibel (Echo/Stoerung)
+161;57.8199;16:41:22.819;47;75;39;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+162;58.1745;16:41:23.174;60;1;7;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+163;58.549;16:41:23.549;31;169;17;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+164;58.9556;16:41:23.955;36;110;74;S2;;;;;;nein;nicht alle Sensoren ausgeloest
+165;59.3206;16:41:24.320;83;9;7;S1;;;;;;nein;nicht alle Sensoren ausgeloest
+166;59.6946;16:41:24.694;1;56;165;S3;;;;;;nein;nicht alle Sensoren ausgeloest
+167;60.0484;16:41:25.048;116;77;53;S3;-2768.8;-7286.5;155.8;hinten rechts;6.68;nein;unplausibel (Echo/Stoerung)

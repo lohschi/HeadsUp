@@ -37,7 +37,7 @@ Both Macs need this repo checked out on `main` and Xcode with the iOS and watchO
 
 1. **All devices on the same Wi-Fi, Bluetooth on.** Multipeer needs no internet. A phone hotspot or a travel router works too. Some venue Wi-Fi blocks devices from seeing each other; then turn Wi-Fi on but don't join any network: Multipeer falls back to peer-to-peer Wi-Fi and Bluetooth.
 2. **iPhone:** open HeadsUp. Check Menu: Source **Live microphone**, **Share with Macs nearby** on. Set Do Not Disturb, maximum brightness, and Auto-Lock to Never.
-3. **Pod:** power on. The friend's pod setup connects it to the iPhone over BLE.
+3. **Pod:** power on. It connects to the iPhone over BLE by itself; Menu › Set up phones and sensor pod… shows "Connected" and three moving level bars.
 4. **Mac 1:** `Tools/demo/mac1.sh`. Within a few seconds the status line at the bottom says "Connected to iPhone … · Live microphone · last packet 0.1 s ago".
 5. **Mac 2:** `Tools/demo/mac2.sh --no-build`. The mirror iPhone's status pill switches from "Waiting for iPhone…" to "Mirror · iPhone …". The CarPlay preview shows the same sounds. The watch shows the alert.
 6. Check: play a siren from a speaker behind the setup. Within about 2 s it should appear on the iPhone, and at the same moment (< 0.5 s) on all four Mac screens.
@@ -67,6 +67,6 @@ Pick the first that works. All of them keep both Macs live, unless noted.
 ## What each screen shows
 
 - **Mac 1, surround view:** the setup from above (top = ahead): the iPhone in the middle, the pod's three sensors (L, R, Rear) with live level bars, rings, each sound as an arc + icon + name in its direction (louder = closer to the middle and bigger), sounds without a direction as a ring "around", a 10 s trail, the iPhone's alert at the top, and the pod's raw direction as a dashed arrow even when nothing is recognised. With Reduce Motion nothing alternates or pulses; with Increase Contrast the lines get thicker.
-- **Mac 2, HeadsUp Mirror:** exactly the iPhone app (map, radar, big alert), fed by the real iPhone.
+- **Mac 2, HeadsUp Mirror:** exactly the iPhone app (map with edge lights, big alert), fed by the real iPhone.
 - **Mac 2, HeadsUp CarPlay:** the real CarPlay map drawing (`CarMapViewController`) in an 800 × 480 frame with a side strip, labelled as a preview. Real CarPlay can't be shown in the simulator on the current runtimes (README, "CarPlay in the simulator").
 - **Mac 2, HeadsUp Watch:** the alert with icon, direction and hint. The simulator doesn't vibrate.

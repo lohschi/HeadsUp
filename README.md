@@ -4,7 +4,7 @@
 
 Code name in the repo: CarPilot (folders, target, bundle id and Swift types keep that name).
 
-A CarPlay app for deaf and hard-of-hearing drivers. It listens for important sounds around the car and shows them on a navigation-style map, on the CarPlay screen and on the iPhone:
+A CarPlay app for deaf and hard-of-hearing drivers, and for older drivers with age-related hearing loss. It listens for important sounds around the car and shows them on a navigation-style map, on the CarPlay screen and on the iPhone:
 
 - Sirens, train horns, screeching tyres, car horns, reversing vehicles, bicycle bells, shouts and crowds pop up as bubbles on the map.
 - The louder the sound, the bigger its bubble. An arrow in each bubble shows its direction from the driver's seat.

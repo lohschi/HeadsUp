@@ -66,6 +66,11 @@ struct MenuContent: View {
             Divider()
             statusLines
             Divider()
+            Button {
+                AppDelegate.shared?.showSurround()
+            } label: {
+                Label("Surround view: what the iPhone hears around it", systemImage: "dot.radiowaves.left.and.right")
+            }
             HStack {
                 Button("Test alert") { model.showTestAlert() }
                 Button("Clear") { model.clearAlerts() }.disabled(model.alerts.isEmpty)

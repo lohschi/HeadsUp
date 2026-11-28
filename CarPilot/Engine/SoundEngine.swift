@@ -302,6 +302,7 @@ final class SoundEngine: ObservableObject {
         let prominence = max(2, r.level - r.noiseFloor + 4)
         let bearing = estimateDirection ? r.pan.map { $0 * 75 } : nil
         for (kind, confidence) in cabinGate.filter(r.detections) {  // [watch branch] cabin sound gate
+            guard isLoudEnough(kind, above: r.level - r.noiseFloor) else { continue }
             upsertLive(kind: kind, confidence: confidence, level: r.level, prominence: prominence, bearing: bearing, solid: false)
         }
         trimEvents()
@@ -313,12 +314,24 @@ final class SoundEngine: ObservableObject {
         guard mode == .live, ears.role == .hub else { return }
         // Cabin sounds (turn signal, chime) pass the same gate as with one phone; they never get a position.
         let allowed = cabinGate.filter(Dictionary(fused.map { ($0.kind, $0.confidence) }, uniquingKeysWith: max))
-        for f in fused where allowed[f.kind] != nil {
+        for f in fused where allowed[f.kind] != nil && isLoudEnough(f.kind, above: f.prominence) {
             upsertLive(kind: f.kind, confidence: f.confidence, level: f.prominence, prominence: max(2, f.prominence + 4),
                        bearing: f.bearing, solid: f.isSolid)
         }
         trimEvents()
         updateAlert()
+    }
+
+    /// A new outside sound must be clearly louder than the background (300–3000 Hz) before it is shown; one already on
+    /// screen may stay down to `keepAboveBackground`, so it doesn't flicker. On a real test drive this removed 59 of 60
+    /// false alarms from road and engine noise and kept the three real horns. Cabin sounds have their own gate.
+    static let showAboveBackground = 8.0
+    static let keepAboveBackground = 4.0
+
+    private func isLoudEnough(_ kind: SoundKind, above db: Double) -> Bool {
+        if kind.isInCabin { return true }
+        let showing = events.contains { $0.isLive && $0.kind == kind }
+        return db >= (showing ? Self.keepAboveBackground : Self.showAboveBackground)
     }
 
     /// Adds a live sound or updates the one already showing. `level` is only used for the trend, so it just has to

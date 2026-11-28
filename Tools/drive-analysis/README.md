@@ -20,6 +20,7 @@ Run from a working folder that has `audio/fl.wav`, `audio/fr.wav`, `audio/rear.w
 | 10 | `route.swift` | driving route from Apple Maps (`./route "from" "via" "to" > route.json`) |
 | 11 | `find_horn.py` | looks for short, tonal, loud bursts (horns the classifier missed) |
 | 12 | `make_replay.py` | builds `drive-replay.json` from the events and the route |
+| 14 | `gate_check.py` | simulates the app's loudness meter (300–3000 Hz, same filter) and checks the "clearly louder than the background" threshold against every classifier hit |
 | 13 | `make_audio.py` | stereo mix of the phones (left = driver side, right = front right) cut to the parts the replay plays at normal speed → `drive-replay-sound.m4a` |
 
 ## What we learned from the first drive (Enhuberstraße → Garching)
@@ -28,4 +29,6 @@ Run from a working folder that has `audio/fl.wav`, `audio/fr.wav`, `audio/rear.w
 - Loudness differences between the phones locate sounds that are close to one phone well: reversing beeps behind / ahead / ahead right, honks ahead left, the car's own beeps on the driver side.
 - During the drive the in-car noise was often mistaken for music, and from there for "air horn". These hits were weak (0–6 dB above background) and heard equally by all phones, so they could not be located. Real outside sounds need phones near the windows or outside.
 - Arrival-time differences (TDOA) were not reliable with these recordings.
+- Only alerting when a sound is at least 8 dB above the background, measured 300–3000 Hz, removed 59 of 60 false alarms during the drive and kept all three real horns (the 2:19 horn only on the front-right phone). Measuring across all frequencies instead would have hidden that horn.
+- Gemini (3 Flash Preview) on 14 clips: found 4 of 5 real events, but reported a horn in 7 of 9 clips with nothing real, took 3–6 s per clip and hit rate limits. Not suitable for live alerts.
 - Next time, play 5–10 s of a steady sound from the middle of the car right after the start clap, so the phones can be calibrated.

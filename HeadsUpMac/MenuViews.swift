@@ -90,9 +90,14 @@ struct MenuContent: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
-            Image(systemName: "ear")
-                .font(.title2)
-                .foregroundStyle(model.paused ? Color.secondary : Color.accentColor)
+            Image("Logo")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 32, height: 32)
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .saturation(model.paused ? 0 : 1)
+                .opacity(model.paused ? 0.6 : 1)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("HeadsUp").font(.headline)
                 Text(statusText).font(.caption).foregroundStyle(.secondary).lineLimit(2)

@@ -14,13 +14,15 @@ struct OnboardingView: View {
         let title: String
         let text: String
         let note: String?
+        var showsLogo = false  // the app logo in place of the symbol
     }
 
     private let pages = [
         Page(symbol: "car.fill",
              title: "See the sounds around your car",
              text: "HeadsUp listens for sirens, train horns, car horns and other important sounds. It shows you what the sound is, where it is, and what to do.",
-             note: "Made for deaf and hard-of-hearing drivers, and for anyone who finds it harder to hear in the car."),
+             note: "Made for deaf and hard-of-hearing drivers, and for anyone who finds it harder to hear in the car.",
+             showsLogo: true),
         Page(symbol: "mic.fill",
              title: "Why it needs the microphone",
              text: "HeadsUp uses your iPhone's microphone to hear the road. The sound is checked on your phone. Nothing is recorded, and nothing is sent anywhere.",
@@ -92,12 +94,22 @@ struct OnboardingView: View {
 
     private func pageView(_ p: Page) -> some View {
         VStack(alignment: .leading, spacing: 22) {
-            Image(systemName: p.symbol)
-                .font(.system(size: 56 * min(typeScale, 1.4), weight: .semibold))
-                .foregroundStyle(Color(Palette.accent))
-                .frame(width: 104 * min(typeScale, 1.4), height: 104 * min(typeScale, 1.4))
-                .background(Color(Palette.panel2), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-                .accessibilityHidden(true)
+            Group {
+                if p.showsLogo {
+                    Image("Logo")
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 24 * min(typeScale, 1.4), style: .continuous))
+                } else {
+                    Image(systemName: p.symbol)
+                        .font(.system(size: 56 * min(typeScale, 1.4), weight: .semibold))
+                        .foregroundStyle(Color(Palette.accent))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color(Palette.panel2), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                }
+            }
+            .frame(width: 104 * min(typeScale, 1.4), height: 104 * min(typeScale, 1.4))
+            .accessibilityHidden(true)
             Text(p.title)
                 .font(.system(size: 32 * min(typeScale, 1.6), weight: .bold))
                 .foregroundStyle(Color(Palette.fg))

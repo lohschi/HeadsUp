@@ -52,7 +52,15 @@ struct AlertNotificationView: View {
         if let alert {
             AlertCard(alert: alert)
         } else {
-            Text("HeadsUp").font(.headline)
+            HStack(spacing: 8) {
+                Image("Logo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 32, height: 32)
+                    .clipShape(Circle())
+                    .accessibilityHidden(true)
+                Text("HeadsUp").font(.headline)
+            }
         }
     }
 }

@@ -335,6 +335,10 @@ static void handleCommand(uint8_t c) {
 void setup() {
   Serial.setTxBufferSize(4096);
   Serial.begin(115200);
+  // Never wait for the USB host. By default a write waits up to 100 ms when the Mac has the port connected but no
+  // program reads it; at 10 lines a second that stalled sampling and BLE for many seconds (seen: a 28 s gap, then a
+  // window with 1 sample). Unread lines are dropped instead.
+  Serial.setTxTimeoutMs(0);
   analogReadResolution(12);
   for (int i = 0; i < 3; i++) analogSetPinAttenuation(PINS[i], ADC_11db);
 

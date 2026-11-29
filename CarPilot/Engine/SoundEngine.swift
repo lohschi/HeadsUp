@@ -106,6 +106,8 @@ final class SoundEngine: ObservableObject {
     /// Index of the next Gemini answer of the recorded drive to show.
     private var replayGeminiNext = 0
     private var replayRestartedAt: CFTimeInterval = -10
+    private var replayHoldUntil: CFTimeInterval = 0
+    static let replayLeadIn = 2.2
     private var replayLocationClock = 0.0
     private var replayAudio: AVAudioPlayer?
     /// Shares this iPhone's scene, or receives another one's in Mirror mode.
@@ -313,8 +315,11 @@ final class SoundEngine: ObservableObject {
         // Not twice in a row: CarPlay reconnecting right after the app starts would otherwise restart it again.
         guard mode == .replay, ears.role == .hub, CACurrentMediaTime() - replayRestartedAt > 3 else { return }
         replayRestartedAt = CACurrentMediaTime()
+        // The drive (and its sound) begins once the start screen has faded (LaunchSplash: 1.6 s + 0.5 s fade).
+        replayHoldUntil = replayRestartedAt + Self.replayLeadIn
         events.removeAll()
         replayIDs = [:]
+        ReplaySoundNames.byEvent = [:]
         replay?.restart()
         replayGeminiNext = 0
         updateReplay(dt: 0)
@@ -325,6 +330,16 @@ final class SoundEngine: ObservableObject {
     /// Moves the car along the recorded route and shows the sounds that were playing at that moment.
     private func updateReplay(dt: Double) {
         guard var player = replay else { return }
+        // Under the start screen: the car waits at the start, silent.
+        if CACurrentMediaTime() < replayHoldUntil {
+            let pose = player.replay.pose(at: player.time)
+            location.simulate(pose.coordinate, heading: pose.heading)
+            if replayAudio?.isPlaying == true {
+                replayAudio?.pause()
+                Self.logReplayAudio("pause")
+            }
+            return
+        }
         let before = player.time
         player.advance(dt)
         replay = player
@@ -361,6 +376,7 @@ final class SoundEngine: ObservableObject {
                 ev.position = [r * sin(a), r * cos(a)]
             }
             replayIDs[index] = ev.id
+            if let name = e.name { ReplaySoundNames.byEvent[ev.id] = name }
             events.append(ev)
         }
         playReplayGemini(at: t, player: player)

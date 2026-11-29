@@ -7,7 +7,7 @@
 #
 # A simulator records one screen at a time, so this makes two takes. Each starts when the app logs
 # "Recorded drive: started": take 1 at launch (phone), take 2 when you open HeadsUp on the CarPlay screen (the drive
-# starts over then). Both takes begin at the same point of the drive, so they line up side by side in a video editor.
+# starts over then; the script opens the CarPlay window and HeadsUp on it itself). Both takes begin at the same point of the drive, so they line up side by side in a video editor.
 #
 #   Tools/demo/record-drive.sh                       both takes, 120 s each, into ~/Desktop/HeadsUp-video
 #   Tools/demo/record-drive.sh --seconds 90          shorter takes
@@ -42,9 +42,10 @@ want = sys.argv[1]
 for runtime, devs in json.load(sys.stdin)['devices'].items():
     for d in devs:
         if d['udid'] == want or d['name'] == want:
-            print(d['udid']); sys.exit()
+            print(d['udid'], d['name'], sep='\t'); sys.exit()
 " "$DEVICE")
 [[ -n $UDID ]] || { echo "No simulator called \"$DEVICE\"." >&2; exit 1; }
+NAME=${UDID#*$'\t'}; UDID=${UDID%%$'\t'*}
 xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b >/dev/null
 mkdir -p "$OUT"
@@ -57,6 +58,69 @@ launch() {
   : > "$LOG"
   xcrun simctl launch --terminate-running-process --console-pty "$UDID" $BUNDLE -mode replay -replaySound YES > "$LOG" 2>&1 &
   APP_PID=$!
+}
+
+# The simulator's CarPlay window, opened if needed (Simulator › I/O › External Displays › CarPlay), then HeadsUp
+# pressed on its home screen. macOS UI scripting: the terminal needs Accessibility permission (System Settings ›
+# Privacy & Security › Accessibility). Prints "ok" or why not.
+open_carplay() {
+  # At most 20 s: macOS may first ask whether the terminal may control the Simulator, and waits for an answer.
+  local out=$(mktemp -t headsup-cp)
+  open_carplay_script > "$out" 2>&1 &
+  local pid=$! waited=0
+  while kill -0 $pid 2>/dev/null && (( waited < 100 )); do sleep 0.2; (( waited++ )); done
+  if kill -0 $pid 2>/dev/null; then
+    kill $pid 2>/dev/null
+    pkill -f "osascript - $NAME" 2>/dev/null
+    echo "no answer within 20 s; allow the terminal under Privacy & Security › Accessibility and Automation"
+  elif grep -q "assistive access\|not allowed" "$out"; then
+    echo "the terminal needs Accessibility permission (System Settings › Privacy & Security › Accessibility)"
+  else
+    tail -1 "$out"
+  fi
+  rm -f "$out"
+}
+
+open_carplay_script() {
+  osascript - "$NAME" <<'APPLESCRIPT'
+on run argv
+  set dev to item 1 of argv
+  set cpName to dev & " – CarPlay"
+  tell application "Simulator" to activate
+  tell application "System Events" to tell process "Simulator"
+    if not (exists window cpName) then
+      repeat with w in windows
+        if name of w starts with (dev & " – ") then perform action "AXRaise" of w
+      end repeat
+      delay 0.3
+      click menu item "CarPlay" of menu 1 of menu item "External Displays" of menu 1 of menu bar item "I/O" of menu bar 1
+      repeat 40 times
+        if exists window cpName then exit repeat
+        delay 0.25
+      end repeat
+      if not (exists window cpName) then return "no CarPlay window"
+      delay 3
+    end if
+    repeat 20 times
+      set found to missing value
+      repeat with e in (entire contents of window cpName)
+        try
+          if role of e is "AXButton" and (name of e is "HeadsUp" or description of e is "HeadsUp") then
+            set found to e
+            exit repeat
+          end if
+        end try
+      end repeat
+      if found is not missing value then
+        perform action "AXPress" of found
+        return "ok"
+      end if
+      delay 0.5
+    end repeat
+    return "HeadsUp icon not found on the CarPlay screen"
+  end tell
+end run
+APPLESCRIPT
 }
 
 # Waits until the app has logged "Recorded drive: started" `count` times.
@@ -107,8 +171,13 @@ if [[ -z $ONLY || $ONLY == carplay ]]; then
   say "Take 2: CarPlay. Starting the app…"
   launch
   wait_for_start 1
-  say "Now open HeadsUp on the CarPlay screen (the drive starts over when it opens)."
-  say "If it is already open there, go to the CarPlay home screen first and open it again."
+  sleep 2  # let CarPlay show its home screen after the relaunch
+  say "Opening HeadsUp on the CarPlay screen…"
+  result=$(open_carplay)
+  if [[ $result != ok ]]; then
+    say "Couldn't open it myself ($result)."
+    say "Open the CarPlay window (I/O › External Displays › CarPlay) and tap HeadsUp there."
+  fi
   wait_for_start 2
   say "Recording the CarPlay screen for $SECONDS_PER_TAKE s (tap the map once if you want to show Recent)"
   record external "carplay-$STAMP"

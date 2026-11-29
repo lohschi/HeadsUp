@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// The HeadsUp start screen: the mark, the name and one line, shown for a moment when the app opens, then fading into
+/// The HeadsUp start screen: the logo, the name and one line, shown for a moment when the app opens, then fading into
 /// the map. Used by the iPhone, CarPlay and the CarPlay preview. No animation with Reduce Motion.
 struct LaunchSplashContent: View {
     var compact = false
@@ -10,14 +10,14 @@ struct LaunchSplashContent: View {
 
     var body: some View {
         VStack(spacing: compact ? 10 : 16) {
-            ZStack {
-                Circle().fill(Color(Palette.accent).opacity(0.14)).frame(width: compact ? 86 : 120, height: compact ? 86 : 120)
-                Image(systemName: "dot.radiowaves.up.forward")
-                    .font(.system(size: compact ? 40 : 56, weight: .semibold))
-                    .foregroundStyle(Color(Palette.accent))
-                    .symbolEffect(.variableColor.iterative, isActive: !reduceMotion)
-            }
-            .scaleEffect(appear || reduceMotion ? 1 : 0.85)
+            // The HeadsUp logo (Assets: Logo, drawn by Pitch/deck/media/logo/make_logos.py).
+            Image("Logo")
+                .resizable()
+                .scaledToFit()
+                .frame(width: compact ? 86 : 120, height: compact ? 86 : 120)
+                .clipShape(RoundedRectangle(cornerRadius: compact ? 19 : 27, style: .continuous))
+                .scaleEffect(appear || reduceMotion ? 1 : 0.85)
+                .accessibilityHidden(true)
             (Text("Heads") + Text("Up").foregroundColor(Color(Palette.accent)))
                 .font(.system(size: compact ? 30 : 40, weight: .bold)).fontWidth(.condensed)
                 .textCase(.uppercase)

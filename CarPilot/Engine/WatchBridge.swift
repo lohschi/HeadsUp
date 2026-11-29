@@ -111,7 +111,7 @@ final class WatchBridge: NSObject, ObservableObject {
             "id": alert.eventID,
             "kind": alert.kind.rawValue,
             "title": alert.title,
-            "symbol": alert.kind.symbol,
+            "symbol": alert.symbol,
             "urgency": alert.urgency == .critical ? "critical" : "warning",
             "cabin": alert.kind.isInCabin,
             "where": alert.whereLine,

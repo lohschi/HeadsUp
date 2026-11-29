@@ -18,7 +18,8 @@ enum Palette {
     static let line = dyn(0x222E37, 0xCBD5DC, hcDark: 0x6A7C89, hcLight: 0x6F7F8A)
     static let fg = dyn(0xEEF3F6, 0x0E151A)
     static let muted = dyn(0x8193A0, 0x52626C, hcDark: 0xC3CFD7, hcLight: 0x26323A)
-    static let accent = dyn(0x3FD8C6, 0x0B8F83)
+    /// The logo's red (Pitch/deck/media/logo: #FF5252); a darker red on white so it stays readable.
+    static let accent = dyn(0xFF5252, 0xD42A2A)
     static let crit = dyn(0xFF5252, 0xD42A2A, hcDark: 0xFF6B6B, hcLight: 0xB01515)
     static let crit2 = dyn(0x4F7DFF, 0x2753D8)
     static let warn = dyn(0xFFB224, 0xB86E00, hcLight: 0x8A4F00)

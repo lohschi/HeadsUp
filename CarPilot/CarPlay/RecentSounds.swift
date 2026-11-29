@@ -47,7 +47,7 @@ final class RecentSounds: ObservableObject {
         for ev in engine.events where ev.isVisible && !seen.contains(ev.id) {
             seen.insert(ev.id)
             let place = ev.kind.isInCabin ? "Inside the car" : ev.bearing.map(Direction.sector) ?? "Around"
-            add(title: ev.kind.label, place: place, symbol: ev.kind.symbol, kind: ev.kind, key: "kind:\(ev.kind.rawValue)")
+            add(title: ev.displayLabel, place: place, symbol: ev.displaySymbol, kind: ev.colorKind, key: "kind:\(ev.displayLabel)")
         }
         if let n = engine.nearby, n.id != lastNearby {
             lastNearby = n.id

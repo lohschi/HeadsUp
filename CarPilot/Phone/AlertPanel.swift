@@ -92,9 +92,9 @@ struct AlertPanel: View {
 
     private func otherChips(_ others: [SoundAlert.Other]) -> some View {
         ForEach(others) { o in
-            Label(o.text, systemImage: o.kind.symbol)
+            Label(o.text, systemImage: o.symbol)
                 .font(.system(size: pt(15), weight: .semibold))
-                .foregroundStyle(Color(Palette.color(for: o.kind)))
+                .foregroundStyle(Color(Palette.color(for: o.colorKind)))
                 .padding(.horizontal, 11)
                 .padding(.vertical, 6)
                 .background(Color(Palette.panel2), in: RoundedRectangle(cornerRadius: 12))
@@ -119,30 +119,30 @@ struct AlertPanel: View {
 
     private var accent: Color {
         guard let alert else { return Color(Palette.ok) }
-        return Color(Palette.color(for: alert.kind))
+        return Color(Palette.color(for: alert.colorKind))
     }
 
     private var tileFill: Color {
         guard let alert else { return Color(Palette.panel2) }
-        return Color(Palette.color(for: alert.kind))
+        return Color(Palette.color(for: alert.colorKind))
     }
 
     private var tileInk: Color {
         guard let alert else { return Color(Palette.ok) }
-        return Color(Palette.ink(for: alert.kind))
+        return Color(Palette.ink(for: alert.colorKind))
     }
 
     private var background: Color {
         guard let alert else { return Color(Palette.panel) }
         let mix = alert.urgency == .critical ? 0.17 : 0.14
         return Color(UIColor { trait in
-            Palette.panel.resolvedColor(with: trait).mixed(with: Palette.color(for: alert.kind).resolvedColor(with: trait), amount: mix)
+            Palette.panel.resolvedColor(with: trait).mixed(with: Palette.color(for: alert.colorKind).resolvedColor(with: trait), amount: mix)
         })
     }
 
     private var border: Color {
         guard let alert else { return .clear }
-        return Color(Palette.color(for: alert.kind))
+        return Color(Palette.color(for: alert.colorKind))
     }
 }
 

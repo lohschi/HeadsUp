@@ -6,6 +6,9 @@ struct SoundAlert: Equatable {
         let id: Int
         let kind: SoundKind
         let text: String
+        let symbol: String
+        /// The kind whose colour it is drawn in (SoundEvent.colorKind).
+        let colorKind: SoundKind
     }
 
     let eventID: Int
@@ -17,15 +20,21 @@ struct SoundAlert: Equatable {
     let detailLine: String
     let hint: String
     let others: [Other]
+    /// The sound's name and icon: the kind's, or the recorded drive's own (ReplaySoundNames).
+    let title: String
+    let symbol: String
+    let colorKind: SoundKind
 
     var urgency: Urgency { kind.urgency }
-    var title: String { kind.label }
 
     init(top ev: SoundEvent, others: [SoundEvent]) {
         eventID = ev.id
         kind = ev.kind
         isLive = ev.isLive
         bearing = ev.bearing.map { $0.rounded() }
+        title = ev.displayLabel
+        symbol = ev.displaySymbol
+        colorKind = ev.colorKind
 
         if ev.kind.isInCabin {
             whereLine = "Inside the car"  // cabin sounds (watch branch)
@@ -39,13 +48,13 @@ struct SoundAlert: Equatable {
         if let d = ev.distance { detail.append("\(Int(d.rounded())) m") } else { detail.append(ev.loudnessWord) }
         detail.append(ev.trend.text(live: ev.isLive))
         if ev.isLive && ev.bearing != nil && !ev.directionSolid { detail.append("direction approx.") }
-        detailLine = ev.kind.cabinDetail ?? detail.joined(separator: " · ")
+        detailLine = ev.customName?.detail ?? ev.kind.cabinDetail ?? detail.joined(separator: " · ")
 
-        hint = ev.kind.hint(ev.trend)
+        hint = ev.customName?.hint ?? ev.kind.hint(ev.trend)
 
         self.others = others.map { o in
             let place = o.kind.isInCabin ? "in the car" : o.bearing.map { "\(Direction.clock($0)) o'clock" } ?? "nearby"
-            return Other(id: o.id, kind: o.kind, text: "\(o.kind.label) · \(place)")
+            return Other(id: o.id, kind: o.kind, text: "\(o.displayLabel) · \(place)", symbol: o.displaySymbol, colorKind: o.colorKind)
         }
     }
 

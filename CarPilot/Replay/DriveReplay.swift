@@ -17,8 +17,21 @@ struct DriveReplay: Decodable {
         /// Highest dB above the background on any phone.
         let prominence: Double
         let strength: Double
+        /// The drive's own name for a sound HeadsUp has no kind for (seatbelt, door), see ReplaySoundNames.
+        let label: String?
+        let short: String?
+        let symbol: String?
+        let detail: String?
+        let hint: String?
+        /// SoundKind raw value whose colour it takes.
+        let looks: String?
 
         var soundKind: SoundKind? { SoundKind(rawValue: kind) }
+        var name: SoundName? {
+            guard let label else { return nil }
+            return SoundName(label: label, short: short ?? label, symbol: symbol ?? "car.fill", detail: detail, hint: hint,
+                             looksLike: looks.flatMap(SoundKind.init))
+        }
     }
 
     /// The recorded sound for the parts that play at normal speed, cut into one file.

@@ -72,7 +72,7 @@ struct SurroundView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
-            (Text("HEADS").foregroundColor(.white) + Text("UP").foregroundColor(Color(hex: 0x3FD8C6)))
+            (Text("HEADS").foregroundColor(.white) + Text("UP").foregroundColor(Color(hex: 0xFF5252)))  // "UP" in the logo's red
                 .font(.system(size: 22, weight: .heavy)).kerning(1)
             Text("Surround view").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
         }

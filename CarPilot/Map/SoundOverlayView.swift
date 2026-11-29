@@ -125,15 +125,15 @@ final class SoundOverlayView: UIView {
         ctx.setLineWidth(2)
         ctx.strokeEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
         ctx.restoreGState()
-        let ink = Palette.ink(for: ev.kind)
-        drawSymbol(ev.kind.symbol, center: c, box: r * 1.15, color: ink.withAlphaComponent(alpha))
+        let ink = Palette.ink(for: ev.colorKind)
+        drawSymbol(ev.displaySymbol, center: c, box: r * 1.15, color: ink.withAlphaComponent(alpha))
     }
 
     /// Black capsule with the coloured icon and one word, kept inside the screen.
     private func drawPill(_ ctx: CGContext, ev: SoundEvent, center c: CGPoint, radius r: CGFloat, color: UIColor, alpha: CGFloat) {
         let h = 2 * r, iconR = r - 4
         let font = UIFont.systemFont(ofSize: r * 0.95, weight: .semibold)
-        let word = ev.kind.shortLabel as NSString
+        let word = ev.displayShort as NSString
         let tw = word.size(withAttributes: [.font: font]).width
         let w = 4 + 2 * iconR + 7 + tw + r * 0.7
         var box = CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h)
@@ -150,7 +150,7 @@ final class SoundOverlayView: UIView {
         ctx.setFillColor(cg(color, alpha))
         ctx.fillEllipse(in: CGRect(x: ic.x - iconR, y: ic.y - iconR, width: 2 * iconR, height: 2 * iconR))
         ctx.restoreGState()
-        drawSymbol(ev.kind.symbol, center: ic, box: iconR * 1.15, color: Palette.ink(for: ev.kind).withAlphaComponent(alpha))
+        drawSymbol(ev.displaySymbol, center: ic, box: iconR * 1.15, color: Palette.ink(for: ev.colorKind).withAlphaComponent(alpha))
         word.draw(at: CGPoint(x: ic.x + iconR + 7, y: box.midY - font.lineHeight / 2),
                   withAttributes: [.font: font, .foregroundColor: UIColor.white.withAlphaComponent(alpha)])
     }
@@ -173,11 +173,11 @@ final class SoundOverlayView: UIView {
     /// Sirens alternate red and blue once a second; everything else has its severity colour.
     private func colorFor(_ ev: SoundEvent, t: Double) -> UIColor {
         if ev.kind == .siren && !reduceMotion { return Int(floor(t * 2)) % 2 == 1 ? Palette.sirenBlue : Palette.danger }
-        return Palette.color(for: ev.kind)
+        return Palette.color(for: ev.colorKind)
     }
 
     private func rank(_ ev: SoundEvent) -> Double {
-        let c = Palette.color(for: ev.kind)
+        let c = Palette.color(for: ev.colorKind)
         let severity: Double = c === Palette.danger ? 3 : c === Palette.warning ? 2 : c === Palette.notice ? 1 : 0
         return severity + ev.prominence / 1000
     }

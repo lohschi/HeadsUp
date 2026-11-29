@@ -63,6 +63,10 @@ struct DriveReplay: Decodable {
     /// [latitude, longitude] pairs.
     let route: [[Double]]
     let events: [Event]
+    /// Short versions for a demo video, by name: the parts of the drive to play, in order, each in real time
+    /// (launch argument `-cut <name>`). "arrive": the drive with its horns, then parking in Garching;
+    /// "depart": reversing out with the seatbelt warning, then the drive.
+    let cuts: [String: [[Double]]]?
 
     static func load() -> DriveReplay? {
         guard let url = Bundle.main.url(forResource: "drive-replay", withExtension: "json"),
@@ -153,6 +157,13 @@ struct ReplayPlayer {
     private(set) var speed: Double = 1
     /// Speed-up per second of wall-clock time.
     private static let acceleration = 12.0
+    /// A cut (`DriveReplay.cuts`): only these parts, in order, in real time; then it starts over. Nil: the whole drive.
+    var segments: [[Double]]? {
+        didSet { restart() }
+    }
+    private var segment = 0
+    /// The last `advance` jumped (a cut, or back to the start): the sounds on screen belong to another moment.
+    private(set) var jumped = false
 
     init(replay: DriveReplay) {
         self.replay = replay
@@ -160,12 +171,24 @@ struct ReplayPlayer {
     }
 
     mutating func restart() {
-        time = replay.startAt ?? 0
+        segment = 0
+        time = segments?.first?.first ?? replay.startAt ?? 0
         speed = 1
     }
 
     /// Advances by dt of wall-clock time; loops at the end.
     mutating func advance(_ dt: Double) {
+        jumped = false
+        if let segments, !segments.isEmpty {
+            time += dt
+            speed = 1
+            if time >= segments[segment][1] {
+                segment = (segment + 1) % segments.count
+                time = segments[segment][0]
+                jumped = true
+            }
+            return
+        }
         // A long quiet stretch: cut straight to just before the next sound.
         if let next = replay.nextStart(after: time), next - time > DriveReplay.cutGap,
            !replay.events.contains(where: { $0.end > time - 1 && $0.start <= time + 3 }) {
@@ -174,7 +197,10 @@ struct ReplayPlayer {
         let target = replay.speed(at: time)
         speed = target < speed ? target : min(target, speed + Self.acceleration * dt)
         time += dt * speed
-        if time > replay.duration + 3 { restart() }
+        if time > replay.duration + 3 {
+            restart()
+            jumped = true
+        }
     }
 
     /// Faster than real time: the recorded sound is off.

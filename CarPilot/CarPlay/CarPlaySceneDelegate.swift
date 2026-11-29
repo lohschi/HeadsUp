@@ -35,7 +35,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let template = CPMapTemplate()
         template.automaticallyHidesNavigationBar = true  // a clear map; a tap brings the bar down
         mapTemplate = template
-        refreshButtons()
+        showButtonsLater()
         interfaceController.setRootTemplate(template, animated: false, completion: nil)
 
         engine.start()
@@ -47,6 +47,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             .store(in: &cancellables)
     }
 
+    /// Recorded drive: begin again when HeadsUp comes to the front on CarPlay. CarPlay often connects the scene in the
+    /// background right when the app launches, so a tap on the icon later only brings it forward.
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        engine.restartReplay()
+        showButtonsLater()
+    }
+
     func templateApplicationScene(_ scene: CPTemplateApplicationScene, didDisconnectInterfaceController interfaceController: CPInterfaceController,
                                   from window: CPWindow) {
         cancellables.removeAll()
@@ -56,6 +63,20 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     // MARK: Buttons
+
+    private var buttonsToken = 0
+
+    /// The button only a few seconds after the map comes to the front: with a button, CarPlay shows the bar (and its
+    /// focus highlight) as the map opens; without one, the map opens clean, and a tap later brings the bar down.
+    private func showButtonsLater() {
+        mapTemplate?.trailingNavigationBarButtons = []
+        buttonsToken += 1
+        let token = buttonsToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let self, self.buttonsToken == token else { return }
+            self.refreshButtons()
+        }
+    }
 
     private func refreshButtons() {
         guard let mapTemplate else { return }

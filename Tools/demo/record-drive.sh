@@ -3,13 +3,16 @@
 # (only the simulator's screen: no Mac desktop, widgets or window frames).
 #
 # The Simulator records video only, so the drive's real sound is added afterwards (Tools/demo/add-sound.swift, from
-# the app's "Replay audio" log lines): you get phone-….mp4 / carplay-….mp4 with sound, and the silent originals.
+# the app's "Replay audio" log lines): you get phone-….mp4 / carplay-….mp4 with sound, the silent originals, and
+# demo-….mp4 with both side by side in a phone frame and a car-display frame (Tools/demo/compose.swift).
 #
 # A simulator records one screen at a time, so this makes two takes. Each starts when the app logs
 # "Recorded drive: started": take 1 at launch (phone), take 2 when you open HeadsUp on the CarPlay screen (the drive
 # starts over then; the script opens the CarPlay window and HeadsUp on it itself). Both takes begin at the same point of the drive, so they line up side by side in a video editor.
 #
-#   Tools/demo/record-drive.sh                       both takes, 120 s each, into ~/Desktop/HeadsUp-video
+#   Tools/demo/record-drive.sh                       both takes of the whole drive (~76 s each), into ~/Desktop/HeadsUp-video
+#   Tools/demo/record-drive.sh --cut arrive          the 30 s version: drive with horns, then parking in Garching
+#   Tools/demo/record-drive.sh --cut depart          the 30 s version: reversing out, then the drive with horns
 #   Tools/demo/record-drive.sh --seconds 90          shorter takes
 #   Tools/demo/record-drive.sh --only phone|carplay  one take
 #   Tools/demo/record-drive.sh --device <name|udid>  another simulator (default "HeadsUp iOS18": real CarPlay works
@@ -21,21 +24,37 @@ set -euo pipefail
 zmodload zsh/datetime
 cd "$(dirname "$0")/../.."
 
-SECONDS_PER_TAKE=120 ONLY="" DEVICE="HeadsUp iOS18" OUT="$HOME/Desktop/HeadsUp-video" OPEN=1
+SECONDS_PER_TAKE="" CUT="" ONLY="" DEVICE="HeadsUp iOS18" OUT="$HOME/Desktop/HeadsUp-video" OPEN=1
 while (( $# )); do
   case $1 in
     --seconds) SECONDS_PER_TAKE=$2; shift ;;
     --only) ONLY=$2; shift ;;
+    --cut) CUT=$2; shift ;;
     --device) DEVICE=$2; shift ;;
     --out) OUT=$2; shift ;;
     --no-open) OPEN=0 ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
 
 BUNDLE=de.hackatum.carpilot
+# One run is as long as the cut (or the whole drive) plus the 2.2 s start screen.
+if [[ -z $SECONDS_PER_TAKE ]]; then
+  SECONDS_PER_TAKE=$(python3 - "$CUT" <<'PY'
+import json, sys
+d = json.load(open("CarPilot/Replay/drive-replay.json"))
+cut = sys.argv[1]
+if cut:
+    if cut not in d.get("cuts", {}): sys.exit(f"no cut called {cut}; there are: {', '.join(d.get('cuts', {}))}")
+    print(round(sum(b - a for a, b in d["cuts"][cut]) + 2.4, 1))
+else:
+    print(76)
+PY
+) || exit 1
+fi
+CUT_ARGS=(); [[ -n $CUT ]] && CUT_ARGS=(-cut "$CUT")
 UDID=$(xcrun simctl list devices -j | python3 -c "
 import json, sys
 want = sys.argv[1]
@@ -56,7 +75,7 @@ LOG=$(mktemp -t headsup-record)
 # Launches the app in the recorded drive and follows its console in the background.
 launch() {
   : > "$LOG"
-  xcrun simctl launch --terminate-running-process --console-pty "$UDID" $BUNDLE -mode replay -replaySound YES > "$LOG" 2>&1 &
+  xcrun simctl launch --terminate-running-process --console-pty "$UDID" $BUNDLE -mode replay -replaySound YES $CUT_ARGS > "$LOG" 2>&1 &
   APP_PID=$!
 }
 
@@ -68,7 +87,7 @@ open_carplay() {
   local out=$(mktemp -t headsup-cp)
   open_carplay_script > "$out" 2>&1 &
   local pid=$! waited=0
-  while kill -0 $pid 2>/dev/null && (( waited < 100 )); do sleep 0.2; (( waited++ )); done
+  while kill -0 $pid 2>/dev/null && (( waited < 100 )); do sleep 0.2; (( ++waited )); done
   if kill -0 $pid 2>/dev/null; then
     kill $pid 2>/dev/null
     pkill -f "osascript - $NAME" 2>/dev/null
@@ -139,6 +158,9 @@ record() {
   local rec=$!
   until grep -q "Recording started" "$err" 2>/dev/null; do sleep 0.02; done
   print "rec $EPOCHREALTIME" > "$cues"
+  # How long after the drive (re)started this recording began, for lining up the takes (compose.swift).
+  local started=$(grep -o "Recorded drive: started at [0-9.]*" "$LOG" | tail -1 | awk '{print $NF}')
+  [[ -n $started ]] && print $(( EPOCHREALTIME - started )) > "$OUT/.$name.lead"
   local stopped=0
   trap "stopped=1" INT
   local end=$(( EPOCHREALTIME + SECONDS_PER_TAKE ))
@@ -184,6 +206,20 @@ if [[ -z $ONLY || $ONLY == carplay ]]; then
   kill $APP_PID 2>/dev/null || true
 fi
 
-rm -f "$LOG"
+# Both takes: one demo video with the iPhone and CarPlay side by side (Tools/demo/compose.swift).
+if [[ -z $ONLY && -f "$OUT/phone-$STAMP.mp4" && -f "$OUT/carplay-$STAMP.mp4" ]]; then
+  DEMO="$OUT/demo${CUT:+-$CUT}-$STAMP.mp4"
+  say "Putting both side by side…"
+  LEADS=($(cat "$OUT/.phone-$STAMP.lead" "$OUT/.carplay-$STAMP.lead" 2>/dev/null))
+  # When the first cut comes, in seconds after the drive starts: the start screen plus the cut's first part.
+  if [[ -n $CUT && ${#LEADS} -eq 2 ]]; then
+    LEADS+=($(python3 -c "import json; d=json.load(open('CarPilot/Replay/drive-replay.json')); a,b=d['cuts']['$CUT'][0]; print(round(2.2+b-a,2))"))
+  fi
+  if swift Tools/demo/compose.swift "$OUT/phone-$STAMP.mp4" "$OUT/carplay-$STAMP.mp4" "$DEMO" $LEADS 2>/dev/null | tail -1; then
+    say "Saved $DEMO (iPhone + CarPlay, with sound)"
+  fi
+fi
+
+rm -f "$LOG" "$OUT"/.*-$STAMP.lead
 say "Done: $OUT"
-(( OPEN )) && open "$OUT"
+if (( OPEN )); then open "$OUT"; fi

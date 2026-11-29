@@ -143,6 +143,11 @@ final class SoundEngine: ObservableObject {
         if args.contains("-source") { shareScene = true }
         // -display: the demo's display on Mac 2. Live, shares its scene, and only shows what the sensor box hears.
         if args.contains("-display") { mode = .live; shareScene = true }
+        // -cut arrive|depart: a short version of the recorded drive for a demo video (DriveReplay.cuts).
+        if let name = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["cut"] as? String,
+           let parts = replay?.replay.cuts?[name] {
+            replay?.segments = parts
+        }
 
         relay.makeSnapshot = { [weak self] type, seq in
             self?.sceneSnapshot(type: type, seq: seq)
@@ -323,7 +328,8 @@ final class SoundEngine: ObservableObject {
         replay?.restart()
         replayGeminiNext = 0
         updateReplay(dt: 0)
-        print("[HeadsUp \(Date().formatted(date: .omitted, time: .standard))] Recorded drive: started")
+        // With the time on the Mac's clock, so record-drive.sh can line up the phone and CarPlay takes exactly.
+        print("[HeadsUp] Recorded drive: started at \(String(format: "%.3f", Date().timeIntervalSince1970))")
         fflush(stdout)
     }
 
@@ -344,7 +350,12 @@ final class SoundEngine: ObservableObject {
         player.advance(dt)
         replay = player
         let t = player.time
-        if t < before { events.removeAll(); replayIDs = [:]; replayGeminiNext = 0 }  // looped
+        if player.jumped || t < before {  // a cut or back to the start: the sounds on screen are from elsewhere
+            events.removeAll()
+            replayIDs = [:]
+            ReplaySoundNames.byEvent = [:]
+            replayGeminiNext = player.replay.gemini?.firstIndex { $0.t > t } ?? 0
+        }
 
         // The map camera animates between positions, so a few updates a second are enough.
         replayLocationClock += dt

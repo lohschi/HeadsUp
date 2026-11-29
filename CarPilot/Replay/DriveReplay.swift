@@ -29,8 +29,18 @@ struct DriveReplay: Decodable {
         let segments: [Segment]
     }
 
+    /// What Gemini heard in the kept sound, one entry per 3 s clip (Tools/drive-analysis/gemini_replay.py), played
+    /// back like the HeadsUp Sensor's live answers. `t` is the replay time the clip ends.
+    struct GeminiClip: Decodable {
+        let t: Double
+        let clip: Double
+        let sounds: [EarScene.Sound]
+        let summary: String?
+    }
+
     let title: String
     let audio: Audio?
+    let gemini: [GeminiClip]?
     let duration: Double
     /// Where the replay starts (and loops back to), seconds after the start clap.
     let startAt: Double?
@@ -55,19 +65,28 @@ struct DriveReplay: Decodable {
         return out
     }
 
-    /// Where the car was at time t, and which way it pointed.
+    /// Where the car was at time t, and which way it pointed. The heading looks along the road from a bit behind to
+    /// a bit ahead of the car, so it turns smoothly through corners instead of snapping at every GPS point.
     func pose(at t: Double) -> (coordinate: CLLocationCoordinate2D, heading: Double) {
         let lengths = cumulative
         let total = lengths.last ?? 0
         let progress = clamp((t - moveStart) / max(moveEnd - moveStart, 1), 0, 1)
         let target = progress * total
+        let here = point(at: target, lengths: lengths)
+        let behind = point(at: max(0, target - 15), lengths: lengths)
+        let ahead = point(at: min(total, target + 30), lengths: lengths)
+        let heading = target + 30 <= total ? Self.bearing(behind, ahead) : Self.bearing(point(at: max(0, total - 45), lengths: lengths), ahead)
+        return (CLLocationCoordinate2D(latitude: here[0], longitude: here[1]), heading)
+    }
+
+    /// The point `distance` metres along the route.
+    private func point(at distance: Double, lengths: [Double]) -> [Double] {
         var i = 1
-        while i < route.count - 1 && lengths[i] < target { i += 1 }
+        while i < route.count - 1 && lengths[i] < distance { i += 1 }
         let a = route[i - 1], b = route[i]
         let seg = max(lengths[i] - lengths[i - 1], 0.001)
-        let f = clamp((target - lengths[i - 1]) / seg, 0, 1)
-        let coord = CLLocationCoordinate2D(latitude: a[0] + (b[0] - a[0]) * f, longitude: a[1] + (b[1] - a[1]) * f)
-        return (coord, Self.bearing(a, b))
+        let f = clamp((distance - lengths[i - 1]) / seg, 0, 1)
+        return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]
     }
 
     /// Events playing at time t.
@@ -81,10 +100,23 @@ struct DriveReplay: Decodable {
         return s.offset + (t - s.start)
     }
 
-    /// Plays in real time around sounds and fast through quiet stretches.
+    static let fastSpeed = 40.0
+    /// Quiet stretches longer than this (seconds of the drive) are cut, not fast-forwarded: the replay jumps to
+    /// `cutLeadIn` seconds before the next sound. Fast-forwarding across kilometres looked glitchy on the map.
+    static let cutGap = 60.0
+    static let cutLeadIn = 8.0
+
+    /// The start of the next sound after t, or nil.
+    func nextStart(after t: Double) -> Double? {
+        events.lazy.map(\.start).filter { $0 > t }.min()
+    }
+
+    /// How fast to play at time t: real time around sounds, up to 40× through quiet stretches, and a smooth slow-down
+    /// before the next sound (the speed falls with the time left, so the car glides in instead of stopping dead).
     func speed(at t: Double) -> Double {
-        let soon = events.contains { $0.end > t - 1 && $0.start < t + 3 }
-        return soon ? 1 : 40
+        if events.contains(where: { $0.end > t - 1 && $0.start <= t + 3 }) { return 1 }
+        guard let next = nextStart(after: t) else { return Self.fastSpeed }
+        return clamp(0.8 * (next - t - 2), 1, Self.fastSpeed)
     }
 
     private static func distance(_ a: [Double], _ b: [Double]) -> Double {
@@ -103,19 +135,35 @@ struct DriveReplay: Decodable {
 struct ReplayPlayer {
     let replay: DriveReplay
     private(set) var time: Double = 0
+    /// The playback speed right now. It drops as fast as `DriveReplay.speed` asks (that one already slows down
+    /// smoothly) but speeds up gently after a sound, so the map doesn't lurch.
+    private(set) var speed: Double = 1
+    /// Speed-up per second of wall-clock time.
+    private static let acceleration = 12.0
 
     init(replay: DriveReplay) {
         self.replay = replay
         time = replay.startAt ?? 0
     }
 
-    mutating func restart() { time = replay.startAt ?? 0 }
+    mutating func restart() {
+        time = replay.startAt ?? 0
+        speed = 1
+    }
 
     /// Advances by dt of wall-clock time; loops at the end.
     mutating func advance(_ dt: Double) {
-        time += dt * replay.speed(at: time)
-        if time > replay.duration + 3 { time = replay.startAt ?? 0 }
+        // A long quiet stretch: cut straight to just before the next sound.
+        if let next = replay.nextStart(after: time), next - time > DriveReplay.cutGap,
+           !replay.events.contains(where: { $0.end > time - 1 && $0.start <= time + 3 }) {
+            time = next - DriveReplay.cutLeadIn
+        }
+        let target = replay.speed(at: time)
+        speed = target < speed ? target : min(target, speed + Self.acceleration * dt)
+        time += dt * speed
+        if time > replay.duration + 3 { restart() }
     }
 
-    var isFastForwarding: Bool { replay.speed(at: time) > 1 }
+    /// Faster than real time: the recorded sound is off.
+    var isFastForwarding: Bool { speed > 1.05 }
 }

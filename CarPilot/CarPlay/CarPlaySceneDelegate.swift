@@ -39,6 +39,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         interfaceController.setRootTemplate(template, animated: false, completion: nil)
 
         engine.start()
+        engine.restartReplay()  // recorded drive only: begin again when HeadsUp opens on CarPlay
         RecentSounds.shared.start()
         engine.$mode.combineLatest(engine.$listenerState)
             .receive(on: RunLoop.main)

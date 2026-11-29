@@ -1,0 +1,120 @@
+#!/bin/zsh
+# Records the recorded drive for a video: the phone screen and the real CarPlay screen, each as its own clean video
+# (only the simulator's screen: no Mac desktop, widgets or window frames).
+#
+# The Simulator records video only, so the drive's real sound is added afterwards (Tools/demo/add-sound.swift, from
+# the app's "Replay audio" log lines): you get phone-….mp4 / carplay-….mp4 with sound, and the silent originals.
+#
+# A simulator records one screen at a time, so this makes two takes. Each starts when the app logs
+# "Recorded drive: started": take 1 at launch (phone), take 2 when you open HeadsUp on the CarPlay screen (the drive
+# starts over then). Both takes begin at the same point of the drive, so they line up side by side in a video editor.
+#
+#   Tools/demo/record-drive.sh                       both takes, 120 s each, into ~/Desktop/HeadsUp-video
+#   Tools/demo/record-drive.sh --seconds 90          shorter takes
+#   Tools/demo/record-drive.sh --only phone|carplay  one take
+#   Tools/demo/record-drive.sh --device <name|udid>  another simulator (default "HeadsUp iOS18": real CarPlay works
+#                                                    on iOS 18; open its CarPlay window with I/O › External Displays)
+#
+# The app must already be installed on the simulator (with the CarPlay entitlement, so not a CODE_SIGNING_ALLOWED=NO
+# build). Stop early with Ctrl-C: the take so far is kept.
+set -euo pipefail
+zmodload zsh/datetime
+cd "$(dirname "$0")/../.."
+
+SECONDS_PER_TAKE=120 ONLY="" DEVICE="HeadsUp iOS18" OUT="$HOME/Desktop/HeadsUp-video" OPEN=1
+while (( $# )); do
+  case $1 in
+    --seconds) SECONDS_PER_TAKE=$2; shift ;;
+    --only) ONLY=$2; shift ;;
+    --device) DEVICE=$2; shift ;;
+    --out) OUT=$2; shift ;;
+    --no-open) OPEN=0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+BUNDLE=de.hackatum.carpilot
+UDID=$(xcrun simctl list devices -j | python3 -c "
+import json, sys
+want = sys.argv[1]
+for runtime, devs in json.load(sys.stdin)['devices'].items():
+    for d in devs:
+        if d['udid'] == want or d['name'] == want:
+            print(d['udid']); sys.exit()
+" "$DEVICE")
+[[ -n $UDID ]] || { echo "No simulator called \"$DEVICE\"." >&2; exit 1; }
+xcrun simctl boot "$UDID" 2>/dev/null || true
+xcrun simctl bootstatus "$UDID" -b >/dev/null
+mkdir -p "$OUT"
+say() { print -P "%F{cyan}▸%f $*"; }
+STAMP=$(date +%H%M%S)
+LOG=$(mktemp -t headsup-record)
+
+# Launches the app in the recorded drive and follows its console in the background.
+launch() {
+  : > "$LOG"
+  xcrun simctl launch --terminate-running-process --console-pty "$UDID" $BUNDLE -mode replay -replaySound YES > "$LOG" 2>&1 &
+  APP_PID=$!
+}
+
+# Waits until the app has logged "Recorded drive: started" `count` times.
+wait_for_start() {
+  local count=$1
+  until (( $(grep -c "Recorded drive: started" "$LOG" 2>/dev/null || true) >= count )); do sleep 0.1; done
+}
+
+# Records one screen ("internal" = phone, "external" = CarPlay) for SECONDS_PER_TAKE seconds, then adds the sound.
+record() {
+  local display=$1 name=$2
+  local silent="$OUT/$name-silent.mp4" cues="$OUT/.$name.cues" err=$(mktemp -t headsup-rec)
+  local mask=(); [[ $display == internal ]] && mask=(--mask=black)
+  local from=$(wc -l < "$LOG")
+  xcrun simctl io "$UDID" recordVideo --codec=h264 --display=$display $mask --force "$silent" 2>"$err" &
+  local rec=$!
+  until grep -q "Recording started" "$err" 2>/dev/null; do sleep 0.02; done
+  print "rec $EPOCHREALTIME" > "$cues"
+  local stopped=0
+  trap "stopped=1" INT
+  local end=$(( EPOCHREALTIME + SECONDS_PER_TAKE ))
+  while (( ! stopped && EPOCHREALTIME < end )); do sleep 0.2; done
+  trap - INT
+  kill -INT $rec 2>/dev/null; wait $rec 2>/dev/null || true
+  rm -f "$err"
+  # The app's sound lines during this take: "Replay audio: play <offset> at <time>" / "pause at <time>".
+  tail -n +$(( from + 1 )) "$LOG" | sed -nE 's/.*Replay audio: play ([0-9.]+) at ([0-9.]+).*/play \1 \2/p; s/.*Replay audio: pause at ([0-9.]+).*/pause \1/p' >> "$cues"
+  if swift Tools/demo/add-sound.swift "$silent" "$cues" CarPilot/Replay/drive-replay-sound.m4a "$OUT/$name.mp4" 2>/dev/null; then
+    say "Saved $OUT/$name.mp4 (with sound)"
+  else
+    say "Saved $silent (adding the sound failed)"
+  fi
+  rm -f "$cues"
+  (( stopped )) && { kill $APP_PID 2>/dev/null; rm -f "$LOG"; exit 0 }
+  return 0
+}
+
+if [[ -z $ONLY || $ONLY == phone ]]; then
+  say "Take 1: the phone. Starting the recorded drive…"
+  launch
+  wait_for_start 1
+  say "Recording the phone screen for $SECONDS_PER_TAKE s"
+  record internal "phone-$STAMP"
+  kill $APP_PID 2>/dev/null || true
+fi
+
+if [[ -z $ONLY || $ONLY == carplay ]]; then
+  say "Take 2: CarPlay. Starting the app…"
+  launch
+  wait_for_start 1
+  say "Now open HeadsUp on the CarPlay screen (the drive starts over when it opens)."
+  say "If it is already open there, go to the CarPlay home screen first and open it again."
+  wait_for_start 2
+  say "Recording the CarPlay screen for $SECONDS_PER_TAKE s (tap the map once if you want to show Recent)"
+  record external "carplay-$STAMP"
+  kill $APP_PID 2>/dev/null || true
+fi
+
+rm -f "$LOG"
+say "Done: $OUT"
+(( OPEN )) && open "$OUT"

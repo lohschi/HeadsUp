@@ -90,7 +90,9 @@ final class SoundMapView: UIView {
         // so the camera doesn't fly across the city while the car is drawn somewhere else.
         let current = mapView.camera.centerCoordinate
         let jump = MKMapPoint(current).distance(to: MKMapPoint(center)) > 40  // GPS moves < 40 m per update even on the motorway
-        mapView.setCamera(camera, animated: animated && !jump)
+        // A recorded drive moves the car every frame: follow without animation, or each new animation would cut off
+        // the last one and the map would stutter.
+        mapView.setCamera(camera, animated: animated && !jump && !engine.location.isSimulating)
     }
 
     // MARK: Projection

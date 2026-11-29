@@ -32,3 +32,7 @@ Run from a working folder that has `audio/fl.wav`, `audio/fr.wav`, `audio/rear.w
 - Only alerting when a sound is at least 8 dB above the background, measured 300–3000 Hz, removed 59 of 60 false alarms during the drive and kept all three real horns (the 2:19 horn only on the front-right phone). Measuring across all frequencies instead would have hidden that horn.
 - Gemini (3 Flash Preview) on 14 clips: found 4 of 5 real events, but reported a horn in 7 of 9 clips with nothing real, took 3–6 s per clip and hit rate limits. Not suitable for live alerts.
 - Next time, play 5–10 s of a steady sound from the middle of the car right after the start clap, so the phones can be calibrated.
+
+- `snap_route.swift`: fills long gaps in the GPS route with the road between them (Apple Maps directions), so the replay car doesn't cut across buildings. Run once; rewrites `route` in `CarPilot/Replay/drive-replay.json`.
+- `gemini_replay.py`: sends the replay's kept sound in 3 s clips to Gemini with the sensor's prompt and stores the answers as `gemini` in the replay file. Asks for the key (or `GEMINI_API_KEY`). The app doesn't play them for now (`SoundEngine.replayPlaysGemini`).
+

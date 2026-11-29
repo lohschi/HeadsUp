@@ -103,6 +103,9 @@ final class SoundEngine: ObservableObject {
     private var replay = DriveReplay.load().map(ReplayPlayer.init)
     /// Replay event index → SoundEvent id, so each recorded sound keeps one bubble.
     private var replayIDs: [Int: Int] = [:]
+    /// Index of the next Gemini answer of the recorded drive to show.
+    private var replayGeminiNext = 0
+    private var replayRestartedAt: CFTimeInterval = -10
     private var replayLocationClock = 0.0
     private var replayAudio: AVAudioPlayer?
     /// Shares this iPhone's scene, or receives another one's in Mirror mode.
@@ -124,7 +127,10 @@ final class SoundEngine: ObservableObject {
         #endif
         mode = UserDefaults.standard.string(forKey: "mode").flatMap(Mode.init(rawValue:)) ?? fallback
         estimateDirection = UserDefaults.standard.object(forKey: "estimateDirection") as? Bool ?? true
-        replaySound = UserDefaults.standard.object(forKey: "replaySound") as? Bool ?? true
+        // The recorded drive plays its sound; there is no switch for it in the app any more, so a stored "off" from
+        // the old developer tools doesn't count. `-replaySound NO` mutes it for one launch.
+        let muteArg = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["replaySound"]
+        replaySound = muteArg.map { v in (v as? Bool) ?? ["yes", "true", "1"].contains("\(v)".lowercased()) } ?? true
         // A real iPhone shares its scene unless switched off; a simulator only when asked (-source), so a developer's
         // simulator doesn't compete with the real iPhone at a demo.
         shareScene = UserDefaults.standard.object(forKey: "scene.share") as? Bool ?? !SceneRelay.isSimulator
@@ -195,10 +201,7 @@ final class SoundEngine: ObservableObject {
             sim.playScene(events: &events, nextID: makeID)
         case .replay:
             stopListening()
-            events.removeAll()
-            replayIDs = [:]
-            replay?.restart()
-            updateReplay(dt: 0)
+            restartReplay()
         case .mirror:
             stopListening()
             clearMirror()
@@ -304,6 +307,21 @@ final class SoundEngine: ObservableObject {
 
     // MARK: Recorded drive
 
+    /// Starts the recorded drive from the beginning. Also when HeadsUp opens on CarPlay, so a screen recording of
+    /// the CarPlay screen starts at the same point as one of the phone (Tools/demo/record-drive.sh waits for the line).
+    func restartReplay() {
+        // Not twice in a row: CarPlay reconnecting right after the app starts would otherwise restart it again.
+        guard mode == .replay, ears.role == .hub, CACurrentMediaTime() - replayRestartedAt > 3 else { return }
+        replayRestartedAt = CACurrentMediaTime()
+        events.removeAll()
+        replayIDs = [:]
+        replay?.restart()
+        replayGeminiNext = 0
+        updateReplay(dt: 0)
+        print("[HeadsUp \(Date().formatted(date: .omitted, time: .standard))] Recorded drive: started")
+        fflush(stdout)
+    }
+
     /// Moves the car along the recorded route and shows the sounds that were playing at that moment.
     private func updateReplay(dt: Double) {
         guard var player = replay else { return }
@@ -311,15 +329,16 @@ final class SoundEngine: ObservableObject {
         player.advance(dt)
         replay = player
         let t = player.time
-        if t < before { events.removeAll(); replayIDs = [:] }  // looped
+        if t < before { events.removeAll(); replayIDs = [:]; replayGeminiNext = 0 }  // looped
 
         // The map camera animates between positions, so a few updates a second are enough.
         replayLocationClock += dt
-        // Fast-forwarding covers ~500 m per second, so update more often there.
-        if dt == 0 || replayLocationClock >= (player.isFastForwarding ? 0.1 : 0.5) {
+        // Every frame: the map follows without animation (SoundMapView), which stays smooth even while
+        // fast-forwarding covers ~500 m a second. The status text only needs a few updates a second.
+        let pose = player.replay.pose(at: t)
+        location.simulate(pose.coordinate, heading: pose.heading)
+        if dt == 0 || replayLocationClock >= 0.25 {
             replayLocationClock = 0
-            let pose = player.replay.pose(at: t)
-            location.simulate(pose.coordinate, heading: pose.heading)
             replayClock = t
             replayFastForward = player.isFastForwarding
         }
@@ -344,13 +363,49 @@ final class SoundEngine: ObservableObject {
             replayIDs[index] = ev.id
             events.append(ev)
         }
+        playReplayGemini(at: t, player: player)
         // Live-style events age in tick(); replay events are live events, so nothing else to do here.
+    }
+
+    /// Off: on this recording Gemini added nothing right (see below), so the drive shows only what the phones heard.
+    /// The answers stay in drive-replay.json; set this to true to play them.
+    static let replayPlaysGemini = false
+
+    /// Gemini's answers for the recorded drive, each when its clip ends, as if the sensor box had just sent it.
+    /// Answers passed while fast-forwarding are skipped. A Gemini sound that one of the recording's sounds also is
+    /// takes that sound's direction; others show without one.
+    private func playReplayGemini(at t: Double, player: ReplayPlayer) {
+        guard Self.replayPlaysGemini, let clips = player.replay.gemini else { return }
+        while replayGeminiNext < clips.count, clips[replayGeminiNext].t <= t {
+            let clip = clips[replayGeminiNext]
+            replayGeminiNext += 1
+            guard t - clip.t < 1.5 else { continue }
+            // Everything the recording has during the clip's 3 s, not just at its end.
+            let active = player.replay.events.filter { $0.end > clip.t - clip.clip && $0.start < clip.t }
+            // On this recording Gemini called the reversing beeps a chime or a siren, missed the horns and called the
+            // blinker a door. So it only confirms: a HeadsUp kind counts when the recording has it right then, and
+            // its other sounds show only while the recording has nothing else going on.
+            let sounds = clip.sounds.filter { s in
+                if let kind = s.kind.flatMap(SoundKind.init) { return active.contains { $0.soundKind == kind } }
+                return active.isEmpty
+            }
+            guard !sounds.isEmpty else { continue }
+            let scene = EarScene(deviceID: "recorded-drive", name: "Recorded drive", hubTime: 0, clip: clip.clip, sounds: sounds,
+                                 transcript: "", language: "", driving: true, summary: clip.summary ?? "")
+            applyGemini(scene) { kind in
+                guard let e = active.first(where: { $0.soundKind == kind && $0.bearing != nil }) else { return (nil, false) }
+                return (e.bearing, e.strength >= 0.3)
+            }
+        }
     }
 
     /// Keeps the recorded sound in step with the replay: plays at normal speed, silent while fast-forwarding.
     private func syncReplayAudio(player: ReplayPlayer) {
         guard replaySound, !player.isFastForwarding, let offset = player.replay.audioOffset(at: player.time) else {
-            if replayAudio?.isPlaying == true { replayAudio?.pause() }
+            if replayAudio?.isPlaying == true {
+                replayAudio?.pause()
+                Self.logReplayAudio("pause")
+            }
             return
         }
         if replayAudio == nil, let file = player.replay.audio?.file,
@@ -362,8 +417,19 @@ final class SoundEngine: ObservableObject {
             replayAudio?.prepareToPlay()
         }
         guard let audio = replayAudio else { return }
-        if abs(audio.currentTime - offset) > 0.25 { audio.currentTime = offset }
-        if !audio.isPlaying { audio.play() }
+        let jumped = abs(audio.currentTime - offset) > 0.25
+        if jumped { audio.currentTime = offset }
+        if !audio.isPlaying || jumped {
+            if !audio.isPlaying { audio.play() }
+            Self.logReplayAudio("play \(String(format: "%.3f", offset))")
+        }
+    }
+
+    /// For Tools/demo/record-drive.sh, which puts the drive's sound into the screen recordings: when the sound
+    /// starts (and from where in the file) or stops, on the Mac's clock.
+    private static func logReplayAudio(_ what: String) {
+        print("[HeadsUp] Replay audio: \(what) at \(String(format: "%.3f", Date().timeIntervalSince1970))")
+        fflush(stdout)
     }
 
     private func trimEvents() {
@@ -410,12 +476,19 @@ final class SoundEngine: ObservableObject {
     /// the 8 dB rule: "faint" only counts for critical sounds. Cabin sounds keep to the classifier and its gate.
     private func ingestGemini(_ scene: EarScene, bearing: Double?, solid: Bool) {
         guard mode == .live, ears.role == .hub else { return }
+        applyGemini(scene) { _ in (bearing, solid) }
+    }
+
+    /// Shows one Gemini answer (live from the sensor box, or from the recorded drive). `direction` gives each sound
+    /// kind's bearing and whether it is solid.
+    private func applyGemini(_ scene: EarScene, direction: (SoundKind) -> (Double?, Bool)) {
         nearbyCount += 1
         noteNearby(GeminiNearby(scene, id: nearbyCount))
         let hold = scene.clip + 2
         for s in scene.sounds {
             guard let kind = s.kind.flatMap(SoundKind.init), !kind.isInCabin else { continue }
             guard s.loudness != "faint" || kind.urgency == .critical else { continue }
+            let (bearing, solid) = direction(kind)
             if let i = events.firstIndex(where: { $0.isLive && $0.kind == kind }) {
                 events[i].life = max(events[i].life, events[i].age + hold)
                 if events[i].position == nil, bearing != nil {

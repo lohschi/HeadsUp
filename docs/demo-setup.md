@@ -86,3 +86,8 @@ Pick the first that works.
 ## What was tested
 
 On one Mac (2026-11-28): simulator A as the sensor box (Ear, fake pod, fake siren) → simulator B with `-display` showed "Listening · sensor box" and the siren with the edge light from the pod's direction → HeadsUpMac `--surround --no-ear-hub` connected to B and showed the relayed pod levels. **Not tested yet:** the real iPhone 12 and the real pod as the sensor box, and two separate Macs.
+
+## Recording a demo video
+
+`Tools/demo/record-drive.sh` records the recorded drive as clean videos: only the simulator's screen, no Mac desktop or window frames. Take 1 is the phone, take 2 the real CarPlay screen of "HeadsUp iOS18" (open its CarPlay window first: I/O › External Displays › CarPlay; the script asks you to open HeadsUp there). Both takes start at the beginning of the drive, so they line up side by side in a video editor. The drive's real sound is added to each take; the silent originals are kept. Output: `~/Desktop/HeadsUp-video`. Options: `--seconds 90`, `--only phone`, `--only carplay`.
+

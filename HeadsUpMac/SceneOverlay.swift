@@ -27,6 +27,15 @@ final class SceneDisplay: ObservableObject {
         }
     }
 
+    /// The sensor's live captions (what people say) as a grey line at the top middle. Off hides them at once and
+    /// ignores new ones until switched on again. On by default.
+    @Published var captions: Bool {
+        didSet {
+            UserDefaults.standard.set(captions, forKey: "scene.captions")
+            if !captions { receiver?.clearWords() }
+        }
+    }
+
     private(set) var receiver: SceneReceiver?
     /// Hears the sensor box directly, so no HeadsUp display has to run (see SensorListener).
     private var listener: SensorListener?
@@ -37,6 +46,7 @@ final class SceneDisplay: ObservableObject {
         let d = UserDefaults.standard
         edgeLights = d.bool(forKey: "scene.edgeLights")
         mini = d.bool(forKey: "scene.mini")
+        captions = d.object(forKey: "scene.captions") as? Bool ?? true
     }
 
     /// Called once at launch. `forceOn`: `--iphone-overlay` (edge lights and, unless `--no-mini`, the corner view).
@@ -333,7 +343,7 @@ struct SceneEdgeRenderer {
 
     /// The last words the sensor heard (Gemini), as a grey caption for 8 s.
     private func drawWords(_ ctx: inout GraphicsContext, area: CGRect, y: CGFloat, now: Double) {
-        guard let words = receiver.words, now - words.time < 8 else { return }
+        guard SceneDisplay.shared.captions, let words = receiver.words, now - words.time < 8 else { return }
         let fade = min(1, max(0, (8 - (now - words.time)) / 1.5))
         let quote = "\u{201C}\(words.text)\u{201D}"
         let text = ctx.resolve(Text(quote).font(.system(size: 14, weight: .medium)).foregroundColor(.white.opacity(0.85 * fade)))

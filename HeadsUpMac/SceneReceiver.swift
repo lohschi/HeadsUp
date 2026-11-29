@@ -71,6 +71,8 @@ enum SceneKind: String, CaseIterable {
     case siren, train, screech, horn, reversing, bike, shout, people
     case help
     case turnSignal, chime, engineKnock
+    /// Only from the HeadsUp Sensor's "Fake fire alarm" demo button; not one of the iPhone app's kinds.
+    case fireAlarm
 
     var label: String {
         switch self {
@@ -86,6 +88,7 @@ enum SceneKind: String, CaseIterable {
         case .turnSignal: return "Turn signal on"
         case .chime: return "Warning chime"
         case .engineKnock: return "Engine knocking"
+        case .fireAlarm: return "Fire alarm"
         }
     }
 
@@ -103,17 +106,18 @@ enum SceneKind: String, CaseIterable {
         case .turnSignal: return "arrowshape.left.arrowshape.right.fill"
         case .chime: return "bell.and.waves.left.and.right.fill"
         case .engineKnock: return "engine.combustion.fill"
+        case .fireAlarm: return "flame.fill"
         }
     }
 
-    var isCritical: Bool { self == .siren || self == .train || self == .screech || self == .help }
+    var isCritical: Bool { self == .siren || self == .train || self == .screech || self == .help || self == .fireAlarm }
     var isInCabin: Bool { self == .turnSignal || self == .chime || self == .engineKnock }
 
     /// Palette.color(for: kind), dark variants: red for the most serious, orange, yellow, violet for the car itself.
     var color: Color {
         if isInCabin { return Color(hex: 0xBF5AF2) }
         switch self {
-        case .siren, .screech, .train, .help: return Color(hex: 0xFF3B30)
+        case .siren, .screech, .train, .help, .fireAlarm: return Color(hex: 0xFF3B30)
         case .horn, .shout: return Color(hex: 0xFF8A00)
         default: return Color(hex: 0xFFD60A)
         }
@@ -336,8 +340,12 @@ final class SceneReceiver: NSObject, ObservableObject {
 
     /// The sensor's Gemini heard words (direct from the sensor).
     func setWords(_ text: String, language: String) {
+        guard SceneDisplay.shared.captions else { return }
         words = (text, language, Self.now)
     }
+
+    /// Captions switched off in the menu bar: drop the last words at once.
+    func clearWords() { words = nil }
 
     private func handle(_ data: Data, from peer: MCPeerID?) {
         guard let snapshot = try? decoder.decode(SceneSnapshot.self, from: data), snapshot.v <= SceneSnapshot.currentVersion else { return }

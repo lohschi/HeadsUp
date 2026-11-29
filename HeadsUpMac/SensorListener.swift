@@ -213,7 +213,10 @@ final class SensorListener: NSObject {
         }
 
         var events: [SceneEventWire] = []
+        // The sensor's fake fire alarm: a siren heard just before it (or the alarm itself, heard as one) isn't shown.
+        let fireAlarm = heard[SceneKind.fireAlarm.rawValue] != nil
         for (kind, h) in heard {
+            if fireAlarm && kind == SceneKind.siren.rawValue { continue }
             let cabin = SceneKind(rawValue: kind)?.isInCabin == true
             let age = now - h.firstSeen
             events.append(SceneEventWire(id: Self.id(for: kind), kind: kind, bearing: cabin ? nil : bearing, distance: nil,

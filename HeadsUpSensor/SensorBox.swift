@@ -42,6 +42,9 @@ final class SensorBox: ObservableObject {
     @Published private(set) var displaySynced = false
     /// The displays this box sends to (every HeadsUp display nearby, each with its own clock).
     @Published private(set) var displayNames: [String] = []
+    /// Seconds left of the fake fire alarm (0 = off), and a problem with playing it, if any.
+    @Published private(set) var fakeAlarmLeft = 0
+    @Published private(set) var fakeAlarmProblem: String?
 
     // MARK: Gemini state
 
@@ -96,6 +99,18 @@ final class SensorBox: ObservableObject {
     private let peers = PeerLink()
     private var podHistory: [(time: TimeInterval, levels: [Double])] = []
     private var fakeTimer: Timer?
+    private let alarm = AlarmPlayer()
+    private var fakeAlarmTimer: Timer?
+    private var fakeAlarmUntil: TimeInterval = 0
+    /// While the fake fire alarm runs, and a moment after, nothing real goes to the displays (no classifier readings,
+    /// no Gemini answers, no captions): the microphone hears the alarm itself and would add "Siren" next to it.
+    /// Only the pod's levels keep flowing, for the direction.
+    private var realMutedSince: TimeInterval = 0
+    private var realMutedUntil: TimeInterval = 0
+    /// After the alarm stops: the classifier's 1 s window plus the Bluetooth speaker's delay.
+    private static let realMutedTail: TimeInterval = 2
+    /// How long one tap of "Fake fire alarm" plays and sends.
+    static let fakeAlarmDuration: TimeInterval = 10
     private var started = false
     private let minimumStrength = Fusion().podMinimumStrength
     private let clips = AudioClipBuffer()
@@ -188,6 +203,68 @@ final class SensorBox: ObservableObject {
     }
 
     func calibratePod() { link.send(.calibrate) }
+
+    // MARK: Fake fire alarm (demo button)
+
+    /// Plays a building's fire alarm on the iPhone's audio output (a paired Bluetooth speaker) for 10 s and tells
+    /// every display (Mac 2's HeadsUp, Mac 1) about it: a classifier-style reading with the kind `fireAlarm` twice a
+    /// second, and once a scene sound "Fire alarm" with the same kind. `fireAlarm` isn't one of the app's `SoundKind`s
+    /// (that file is shared and frozen): Mac 1 knows it and shows a red "Fire alarm" edge light from the pod's
+    /// direction; the HeadsUp app ignores the reading and shows the scene sound as the text "Fire alarm".
+    /// Put the speaker on the side the alarm should come from.
+    /// A second tap stops it.
+    func toggleFakeAlarm() {
+        if fakeAlarmLeft > 0 { stopFakeAlarm(); return }
+        fakeAlarmProblem = alarm.play(microphoneRunning: microphone == .on && fakeTimer == nil)
+        fakeAlarmUntil = PeerLink.now + Self.fakeAlarmDuration
+        realMutedSince = PeerLink.now
+        realMutedUntil = .infinity
+        fakeAlarmLeft = Int(Self.fakeAlarmDuration)
+        Self.log("Fake fire alarm: on for \(Int(Self.fakeAlarmDuration)) s, playing on \(AlarmPlayer.outputName)\(fakeAlarmProblem.map { " (sound failed: \($0))" } ?? "")")
+        sendFakeAlarm()
+        if peers.clockSynced {
+            let sound = EarScene.Sound(label: "Fire alarm", category: "siren_alarm", loudness: "loud", kind: Self.fireAlarmKind)
+            peers.send(scene: EarScene(deviceID: DeviceIdentity.id, name: Self.name, hubTime: peers.hubTime, clip: Self.fakeAlarmDuration,
+                                       sounds: [sound], transcript: "", language: "", driving: driving.isDriving,
+                                       summary: "A fire alarm is ringing"))
+        }
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            guard PeerLink.now < self.fakeAlarmUntil else { self.stopFakeAlarm(); return }
+            self.fakeAlarmLeft = Int((self.fakeAlarmUntil - PeerLink.now).rounded(.up))
+            self.sendFakeAlarm()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        fakeAlarmTimer = timer
+    }
+
+    private func stopFakeAlarm() {
+        fakeAlarmTimer?.invalidate()
+        fakeAlarmTimer = nil
+        alarm.stop()
+        fakeAlarmLeft = 0
+        fakeAlarmUntil = 0
+        realMutedUntil = PeerLink.now + Self.realMutedTail
+        Self.log("Fake fire alarm: off")
+    }
+
+    /// Real sounds are held back from the displays right now (see `realMutedUntil`).
+    private var realMuted: Bool { PeerLink.now < realMutedUntil }
+
+    /// A Gemini clip that covers any part of the fake alarm (or its tail) would report the alarm as a siren.
+    private func clipOverlapsFakeAlarm(endingAt end: TimeInterval) -> Bool {
+        realMutedUntil > 0 && end >= realMutedSince && end - geminiInterval <= realMutedUntil
+    }
+
+    /// Raw kind of the fake fire alarm on the wire (Mac 1's `SceneKind.fireAlarm`).
+    static let fireAlarmKind = "fireAlarm"
+
+    /// A classifier-style reading: fire alarm, 28 dB above the background (well over the displays' 8 dB gate).
+    private func sendFakeAlarm() {
+        guard peers.clockSynced else { return }
+        peers.send(EarReading(deviceID: DeviceIdentity.id, name: Self.name, position: .center, hubTime: peers.hubTime,
+                              detections: [Self.fireAlarmKind: 0.9], level: -22, floor: -50))
+    }
     func resetPodCalibration() { link.send(.resetCalibration) }
 
     // MARK: Microphone
@@ -232,7 +309,8 @@ final class SensorBox: ObservableObject {
         heard = r.detections.sorted { $0.value > $1.value }.map { Heard(kind: $0.key, confidence: $0.value) }
         loudness = max(0, r.level - r.noiseFloor)
 
-        if peers.clockSynced {
+        // While the fake fire alarm runs (and shortly after), its readings replace the microphone's.
+        if peers.clockSynced && !realMuted {
             peers.send(EarReading(deviceID: DeviceIdentity.id, name: Self.name, position: .center, hubTime: peers.hubTime,
                                   detections: Dictionary(uniqueKeysWithValues: r.detections.map { ($0.key.rawValue, $0.value) }),
                                   level: r.level, floor: r.noiseFloor))
@@ -316,7 +394,8 @@ final class SensorBox: ObservableObject {
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty else { return }
         captions.insert(CaptionLine(time: Date(), text: line), at: 0)
-        captionsForDisplays.append(line)
+        // Words heard during the fake fire alarm stay on this screen only.
+        if !realMuted { captionsForDisplays.append(line) }
         if captionsForDisplays.count > 6 { captionsForDisplays.removeFirst(captionsForDisplays.count - 6) }
         if captions.count > 40 { captions.removeLast(captions.count - 40) }
         Self.log("(\(captionLocale)) \(line)", tag: "Caption")
@@ -391,7 +470,7 @@ final class SensorBox: ObservableObject {
         Task { [gemini] in
             do {
                 let report = try await gemini.analyze(samples: clip.samples, sampleRate: clip.sampleRate, previous: previous, key: key, model: model)
-                DispatchQueue.main.async { self.handle(report, latency: PeerLink.now - started) }
+                DispatchQueue.main.async { self.handle(report, latency: PeerLink.now - started, clipEnd: started) }
             } catch {
                 let failure = error as? GeminiScene.Failure ?? .network(error.localizedDescription)
                 DispatchQueue.main.async { self.handle(failure) }
@@ -399,7 +478,7 @@ final class SensorBox: ObservableObject {
         }
     }
 
-    private func handle(_ report: SceneReport, latency: TimeInterval) {
+    private func handle(_ report: SceneReport, latency: TimeInterval, clipEnd: TimeInterval) {
         geminiBusy = false
         geminiRequests += 1
         geminiLatency = latency
@@ -410,6 +489,11 @@ final class SensorBox: ObservableObject {
         driving.add(engine: report.engineOrRoadNoise, at: PeerLink.now)
         if driving.isDriving != wasDriving { Self.log(driving.isDriving ? "Driving: started" : "Driving: stopped") }
         Self.log(describe(report, latency: latency), tag: "Gemini")
+        // Nothing real while the fake fire alarm runs: drop answers that arrive meanwhile or heard the alarm.
+        if realMuted || clipOverlapsFakeAlarm(endingAt: clipEnd) {
+            Self.log("Gemini: not sent (fake fire alarm)", tag: "Gemini")
+            return
+        }
         // The display shows Gemini's sounds too (labels and text only, never audio).
         if peers.clockSynced {
             let sounds = report.sounds.map {

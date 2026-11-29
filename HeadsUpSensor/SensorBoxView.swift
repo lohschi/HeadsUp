@@ -19,6 +19,19 @@ struct SensorBoxView: View {
                     row(displayText, ok: box.displayConnected && box.displaySynced)
                 }
 
+                Button { box.toggleFakeAlarm() } label: {
+                    Label(box.fakeAlarmLeft > 0 ? "Stop alarm (\(box.fakeAlarmLeft) s)" : "Fake fire alarm",
+                          systemImage: box.fakeAlarmLeft > 0 ? "stop.fill" : "bell.and.waves.left.and.right.fill")
+                        .font(.system(size: 20, weight: .bold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(box.fakeAlarmLeft > 0 ? .gray : .red)
+                .accessibilityHint("Plays a fire alarm on the connected speaker and sends it to the displays for 10 seconds")
+                if let problem = box.fakeAlarmProblem, box.fakeAlarmLeft > 0 {
+                    Text("Sound didn't play: \(problem). The displays still get the alarm.").font(.caption).foregroundStyle(.orange)
+                }
+
                 card("Live captions (on this iPhone)") {
                     Picker("Language", selection: $box.captionLocale) {
                         ForEach(SensorBox.captionLocales, id: \.0) { Text($0.1).tag($0.0) }

@@ -358,6 +358,7 @@ struct IPhoneSceneMenuSection: View {
             Text("iPhone sensor box").font(.headline)
             Toggle("Sounds at the screen edge", isOn: $display.edgeLights)
             Toggle("Small surround view (bottom right)", isOn: $display.mini)
+            Toggle("Show what people say (captions)", isOn: $display.captions)
             if let receiver = display.receiver {
                 SourcePicker(receiver: receiver)
                 ReceiverStatusLine(receiver: receiver)

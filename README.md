@@ -4,7 +4,7 @@
 
 Code name in the repo: **CarPilot** (folders, targets, bundle IDs and Swift types keep that name).
 
-> Built at a hackathon by a small team: four apps (iPhone with CarPlay, Apple Watch, sensor iPhone, Mac), custom ESP32 hardware with its own firmware and Bluetooth protocol, a fusion engine, and a live multi-device demo.
+> 🏆 **Winner of the IMC Challenge at hackaTUM 2026.** Built in 36 hours by a team of three ([Team](#team)): four apps (iPhone with CarPlay, Apple Watch, sensor iPhone, Mac), custom ESP32 hardware with its own firmware and Bluetooth protocol, a fusion engine, and a live multi-device demo.
 
 ---
 
@@ -17,6 +17,7 @@ Code name in the repo: **CarPilot** (folders, targets, bundle IDs and Swift type
 5. [Repository layout](#repository-layout)
 6. [Running it](#running-it)
 7. [The final setup: better hardware](#the-final-setup-better-hardware)
+8. [Team](#team)
 
 ---
 
@@ -251,3 +252,13 @@ Today's sensor pod uses three DFRobot DFR0034 analog sound modules (a few euros 
 - **The parts are off the shelf** and used in voice assistants, conference speakers and robots.
 - **The approach is proven in industry.** Car suppliers have shown roof-mounted microphone systems that detect emergency vehicles (for example ZF's Sound.AI), and robotaxis use external microphones to hear sirens. HeadsUp brings that to the people who need it most: drivers who can't hear.
 - **The small device from our design sketch** (iPhone, ESP32 and sensors in one box) becomes a microphone ring around the car plus one small computer, connected to the phone the driver already owns.
+
+---
+
+## Team
+
+| Name | GitHub | LinkedIn |
+| --- | --- | --- |
+| Kartik Krishnan | [@KartikKrishnan05](https://github.com/KartikKrishnan05) | [kartikkrishnan05](https://www.linkedin.com/in/kartikkrishnan05/) |
+| Maximilian Lohscheller | [@lohschi](https://github.com/lohschi) | [maximilian-lohscheller](https://www.linkedin.com/in/maximilian-lohscheller/) |
+| David Bakula | [@davidbakula77](https://github.com/davidbakula77) | [david-bakula](https://www.linkedin.com/in/david-bakula-29440230b/) |

@@ -24,7 +24,6 @@ Code name in the repo: **CarPilot** (folders, targets, bundle IDs and Swift type
 
 ### Hear what matters, ignore what doesn't
 - **Twelve sound types that matter on the road**, recognised on the device by Apple's sound classifier: siren, train horn, screeching tyres, car horn, reversing vehicle, bicycle bell, shout, people, a call for help, and three sounds from inside the car (indicator left on, warning chime, engine knocking).
-- **Our own Create ML model** for the seatbelt and warning chime, which Apple's classifier doesn't know.
 - **"Help!" and "Hilfe!"** are spotted in speech and become a red alert.
 - **Background-aware:** a sound must stand 8 dB above the background noise on the microphone before it shows (tuned on a real drive). Engine drone, road noise, the radio and passengers don't set it off.
 - **A second opinion from Gemini** (optional, on the sensor box): every 3 s, Gemini describes *every* sound around ("water running", "man speaking", "engine rumble"), flags engine noise, and so detects **when you are driving** (engine in ≥ 60 % of clips over 100 s).
@@ -123,7 +122,7 @@ flowchart TB
 ```mermaid
 flowchart LR
     MIC["iPhone microphone"] --> LL["LiveListener<br/>1 s windows, ~2 results/s<br/>level + noise floor 300–3000 Hz"]
-    LL --> CLS["Apple SoundAnalysis<br/>+ our chime model"]
+    LL --> CLS["Apple SoundAnalysis"]
     LL --> KW["Speech recognition<br/>captions + 'Help!'"]
     LL --> BUF["3 s ring buffer"] --> GEM["Gemini"]
     PODIN["Pod packets 10×/s"] --> FIT["Direction fit over the last 1 s<br/>p = A + B·cos(θ − φ)"]
@@ -188,7 +187,7 @@ Full protocol details: [docs/scene-relay.md](docs/scene-relay.md), [docs/sensor-
 | `HeadsUpWatch/` | The Apple Watch app: alert view and haptic patterns ([README-watch.md](README-watch.md)) |
 | `HeadsUpMac/` | The Mac app: Mac 1 edge lights and surround view, the desk overlay with fire alarm detection ([README-mac.md](README-mac.md)) |
 | `Hardware/` | ESP32-S3 pod firmware, recording and direction-test tools ([Hardware/README.md](Hardware/README.md)) |
-| `Tools/` | `demo/` (Mac 1 and Mac 2 start scripts, demo video), `fusion-check`, `alarm-check`, `scene-check`, `accuracy`, `live-check`, `ChimeModel`, `drive-analysis` |
+| `Tools/` | `demo/` (Mac 1 and Mac 2 start scripts, demo video), `fusion-check`, `alarm-check`, `scene-check`, `accuracy`, `live-check`, `drive-analysis` |
 | `docs/` | [demo-setup.md](docs/demo-setup.md) (the runbook), [scene-relay.md](docs/scene-relay.md), [sensor-pod-ble.md](docs/sensor-pod-ble.md), [running.md](docs/running.md) |
 | `Pitch/` | Pitch script, demo script, jury Q&A |
 | `index.html`, `mic.html` | The first browser prototype (three phones as ears), see [docs/running.md](docs/running.md#browser-prototype) |
